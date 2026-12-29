@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.8.0](https://github.com/gofhir/ecl/compare/v1.7.0...v1.8.0) (2026-12-29)
+
+
+### Features
+
+* match only active descriptions by default, and lossless wild patterns ([0de6c9d](https://github.com/gofhir/ecl/commit/0de6c9d30acc0e498e18a81e554fc3b13699da62))
+* match only active descriptions by default, and lossless wild patterns ([5080fe1](https://github.com/gofhir/ecl/commit/5080fe1f30086797d62ad08768272493af3c51e4)), closes [#48](https://github.com/gofhir/ecl/issues/48) [#49](https://github.com/gofhir/ecl/issues/49)
+
 ## [1.7.0](https://github.com/gofhir/ecl/compare/v1.6.0...v1.7.0) (2026-10-15)
 
 
