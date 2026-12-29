@@ -3,6 +3,8 @@ package providertest
 import (
 	"context"
 	"errors"
+	"fmt"
+	"slices"
 	"sort"
 	"testing"
 
@@ -60,6 +62,7 @@ func VerifyContract(t *testing.T, newProvider func() ecl.DataProvider) {
 		// here: the evaluator prefers the batch, so the disagreement decides the
 		// answer and nothing else would notice.
 		{"BatchPropertiesAgreesWithPerConcept", checkBatchPropertiesAgrees},
+		{"TypedPropertiesAgreesWithPerConcept", checkTypedPropertiesAgrees},
 		{"BatchConcreteValuesAgreesWithPerPair", checkBatchConcreteValuesAgrees},
 		{"InboundRelationshipsAgreesWithTargets", checkInboundAgreesWithTargets},
 		{"NegatedDescriptionIsNotSetSubtraction", checkNegatedDescriptionIsRowLevel},
@@ -434,29 +437,141 @@ func checkBatchPropertiesAgrees(ctx context.Context, t *testing.T, p ecl.DataPro
 	all := mustAllConcepts(ctx, t, p)
 	ids := sample(all, 20)
 
+	// Read and copied first: a batch that edits cached rows must not change what
+	// it is compared with.
+	singles := make(map[string]map[int][]ecl.Relationship, len(ids))
+	for _, id := range ids {
+		if single, err := p.PropertiesByGroup(ctx, id); err == nil {
+			singles[id] = cloneGroups(single)
+		}
+	}
+
 	batched, err := batch.PropertiesByGroupBatch(ctx, ids)
 	if err != nil {
 		t.Fatalf("PropertiesByGroupBatch: %v", err)
 	}
 
-	for _, id := range ids {
-		single, err := p.PropertiesByGroup(ctx, id)
-		if err != nil {
-			continue
+	for id, single := range singles {
+		for _, diff := range diffGroups(single, batched[id]) {
+			t.Errorf("concept %s: PropertiesByGroupBatch disagrees with PropertiesByGroup: %s", id, diff)
 		}
-		for group, rels := range single {
-			if len(rels) != len(batched[id][group]) {
-				t.Errorf("concept %s group %d: PropertiesByGroup returned %d relationships, PropertiesByGroupBatch %d",
-					id, group, len(rels), len(batched[id][group]))
+		// Not even an empty group may be invented or dropped: `{ [0..0] a = x }`
+		// counts it.
+		for group := range single {
+			if _, ok := batched[id][group]; !ok {
+				t.Errorf("concept %s: PropertiesByGroupBatch dropped group %d, which PropertiesByGroup reports", id, group)
 			}
 		}
-		// The batch must not invent groups either.
 		for group := range batched[id] {
 			if _, ok := single[group]; !ok {
 				t.Errorf("concept %s: PropertiesByGroupBatch reported group %d, which PropertiesByGroup does not", id, group)
 			}
 		}
 	}
+}
+
+// checkTypedPropertiesAgrees covers TypedPropertiesProvider returning what
+// PropertiesByGroup does, limited to the requested types.
+func checkTypedPropertiesAgrees(ctx context.Context, t *testing.T, p ecl.DataProvider) {
+	typed, ok := p.(ecl.TypedPropertiesProvider)
+	if !ok {
+		t.Skip("the provider does not implement ecl.TypedPropertiesProvider; the evaluator will read every attribute type")
+	}
+
+	ids := sample(mustAllConcepts(ctx, t, p), 20)
+	singles := make(map[string]map[int][]ecl.Relationship, len(ids))
+	found := ecl.NewSet()
+	for _, id := range ids {
+		single, err := p.PropertiesByGroup(ctx, id)
+		if err != nil {
+			continue
+		}
+		singles[id] = cloneGroups(single)
+		for _, rels := range single {
+			for _, r := range rels {
+				found = found.Union(ecl.NewSetFromSlice([]string{r.TypeID}))
+			}
+		}
+	}
+
+	types := found.Slice()
+	subsets := [][]string{{}}
+	if len(types) > 0 {
+		subsets = append(subsets, types[:1], types[1:], types)
+	}
+	for _, subset := range subsets {
+		wanted := ecl.NewSetFromSlice(subset)
+		got, err := typed.PropertiesByGroupOfTypes(ctx, ids, wanted)
+		if err != nil {
+			t.Fatalf("PropertiesByGroupOfTypes(%v): %v", subset, err)
+		}
+		for id, single := range singles {
+			for _, diff := range diffGroups(ofTypes(single, wanted), got[id]) {
+				t.Errorf("concept %s types %v: PropertiesByGroupOfTypes disagrees with PropertiesByGroup: %s", id, subset, diff)
+			}
+		}
+	}
+	if len(types) == 0 {
+		t.Skip("no relationship found among the sampled concepts, so agreement could only be checked on empty results")
+	}
+}
+
+// cloneGroups copies the rows, so a provider that filters its own maps in place
+// cannot change what it is compared with.
+func cloneGroups(groups map[int][]ecl.Relationship) map[int][]ecl.Relationship {
+	out := make(map[int][]ecl.Relationship, len(groups))
+	for group, rels := range groups {
+		out[group] = slices.Clone(rels)
+		for i, r := range rels {
+			if r.ConcreteValue != nil {
+				value := *r.ConcreteValue
+				out[group][i].ConcreteValue = &value
+			}
+		}
+	}
+	return out
+}
+
+func ofTypes(groups map[int][]ecl.Relationship, types ecl.Set) map[int][]ecl.Relationship {
+	out := make(map[int][]ecl.Relationship, len(groups))
+	for group, rels := range groups {
+		for _, r := range rels {
+			if types.Contains(r.TypeID) {
+				out[group] = append(out[group], r)
+			}
+		}
+	}
+	return out
+}
+
+// diffGroups describes how two relationship groupings differ, comparing each
+// group's rows as a multiset. An absent group equals an empty one.
+func diffGroups(want, got map[int][]ecl.Relationship) []string {
+	rows := func(rels []ecl.Relationship) []string {
+		out := make([]string, len(rels))
+		for i, r := range rels {
+			out[i] = fmt.Sprintf("{type %q target %q group %d", r.TypeID, r.TargetID, r.GroupNum)
+			if v := r.ConcreteValue; v != nil {
+				out[i] += fmt.Sprintf(" %s %q", v.Kind, v.Value)
+			}
+			out[i] += "}"
+		}
+		slices.Sort(out)
+		return out
+	}
+
+	var diffs []string
+	for group, rels := range want {
+		if w, g := rows(rels), rows(got[group]); !slices.Equal(w, g) {
+			diffs = append(diffs, fmt.Sprintf("group %d: want %v, got %v", group, w, g))
+		}
+	}
+	for group, rels := range got {
+		if _, ok := want[group]; !ok && len(rels) > 0 {
+			diffs = append(diffs, fmt.Sprintf("group %d: want no such group, got %v", group, rows(rels)))
+		}
+	}
+	return diffs
 }
 
 // checkBatchConcreteValuesAgrees covers BatchConcreteValuesProvider returning the

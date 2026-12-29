@@ -1030,6 +1030,26 @@ func (p *inMemoryProvider) PropertiesByGroupBatch(ctx context.Context, conceptID
 	return out, nil
 }
 
+// PropertiesByGroupOfTypes is PropertiesByGroupBatch limited to typeIDs.
+func (p *inMemoryProvider) PropertiesByGroupOfTypes(_ context.Context, conceptIDs []string, typeIDs ecl.Set) (map[string]map[int][]ecl.Relationship, error) {
+	out := make(map[string]map[int][]ecl.Relationship, len(conceptIDs))
+	for _, id := range conceptIDs {
+		if _, seen := out[id]; seen {
+			continue // a repeated ID must not repeat its rows
+		}
+		for _, r := range p.relsBySource[id] {
+			if !typeIDs.Contains(r.TypeID) {
+				continue
+			}
+			if out[id] == nil {
+				out[id] = make(map[int][]ecl.Relationship)
+			}
+			out[id][r.GroupNum] = append(out[id][r.GroupNum], r)
+		}
+	}
+	return out, nil
+}
+
 // ConcreteValuesBatch answers ConcreteValues for many (concept, type) pairs at
 // once.
 func (p *inMemoryProvider) ConcreteValuesBatch(ctx context.Context, conceptIDs, typeIDs []string) (map[string]map[string][]ecl.ConcreteValue, error) {

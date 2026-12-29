@@ -102,7 +102,8 @@ func providerSet(ctx context.Context, method string) func(Set, error) (Set, erro
 //   - Primitives: ConceptRef, Any (wildcard), Nested
 //   - MemberOf (^): resolves refset members via DataProvider
 //   - Refinements (ungrouped/grouped) with cardinality [min..max]
-//   - Reverse attribute (R flag) including wildcard and concrete values
+//   - Reverse attribute (R flag) including wildcard; a concrete value is
+//     refused, since the source of a relationship is always a concept
 //   - DotExpression (attribute navigation)
 //   - Filter constraints: term, type, language, dialect (both dialectId and the
 //     alias form), description id, active, module, definitionStatus,
@@ -275,6 +276,10 @@ func evaluateNode(ctx context.Context, expr ast.Expression, provider DataProvide
 	// ── Refinements (Phase 3.3, 3.4) ─────────────────────────────────────
 
 	case *ast.Refined:
+		// Before the focus, so the refusal does not depend on the data.
+		if err := rejectReverseConcrete(e.Refinement); err != nil {
+			return nil, err
+		}
 		focus, err := Evaluate(ctx, e.Focus, provider)
 		if err != nil {
 			return nil, fmt.Errorf("evaluating %T focus: %w", expr, err)
@@ -466,6 +471,88 @@ func applyRefinement(ctx context.Context, focus Set, ref *ast.Refinement, provid
 	return result, nil
 }
 
+// rejectReverseConcrete refuses a reverse attribute compared with a concrete
+// value anywhere in a refinement. ECL 2.3 §6.2: a reverse attribute constrains
+// the SOURCE concept of the relationship, which no literal can be.
+//
+// It reads what applyRefinement evaluates, and does not enter the expressions
+// used as attribute names or values: their own refinements are checked when
+// they are evaluated.
+func rejectReverseConcrete(ref *ast.Refinement) error {
+	if ref == nil {
+		return nil
+	}
+	if ref.AttrSet != nil {
+		if err := rejectReverseConcreteSet(ref.AttrSet); err != nil {
+			return err
+		}
+	} else {
+		for _, attr := range ref.Ungrouped { //nolint:staticcheck // deprecated field, as applyRefinement reads it
+			if err := rejectReverseConcreteAttr(attr); err != nil {
+				return err
+			}
+		}
+	}
+	for _, grp := range ref.Groups {
+		if grp == nil {
+			continue
+		}
+		set := grp.AttrSet
+		if set == nil {
+			set = attrSetFromSlice(grp.Attrs) //nolint:staticcheck // deprecated field, as filterByAttributeGroup reads it
+		}
+		if err := rejectReverseConcreteSet(set); err != nil {
+			return err
+		}
+	}
+	for _, subs := range [][]*ast.Refinement{{ref.Nested}, ref.Conjunction, ref.Disjunction} {
+		for _, sub := range subs {
+			if err := rejectReverseConcrete(sub); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+func rejectReverseConcreteSet(set *ast.AttributeSet) error {
+	if set == nil {
+		return nil
+	}
+	if set.Attr != nil {
+		return rejectReverseConcreteAttr(set.Attr)
+	}
+	for _, item := range set.Items {
+		if err := rejectReverseConcreteSet(item); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func rejectReverseConcreteAttr(attr *ast.Attribute) error {
+	if attr == nil || !attr.Reverse || !isConcreteValue(attr.Value) {
+		return nil
+	}
+	return fmt.Errorf("%w: a reverse attribute cannot be compared with a concrete value — its value is the source of the relationship, which is a concept",
+		ErrUnsupportedFeature)
+}
+
+// isWildcardName reports whether an attribute name is `*`, which leaves no
+// types to restrict a lookup to.
+func isWildcardName(e ast.Expression) bool {
+	for {
+		switch n := e.(type) {
+		case *ast.Nested:
+			e = n.Inner
+		case *ast.Any:
+			return true
+		default:
+			return false
+		}
+	}
+}
+
 // applyAttrSet filters focus by a boolean tree of attribute clauses.
 //
 // The invariant that makes OR work: every branch is evaluated against the SAME
@@ -606,7 +693,12 @@ func filterByAttribute(ctx context.Context, focus Set, attr *ast.Attribute, prov
 		valueIsAny:  valueIsAny,
 		cardinality: attr.Cardinality,
 	}
-	properties, err := propertiesFor(ctx, provider, focus)
+	// Only rows of the clause's types count, and a concept with none counts zero.
+	var wanted Set
+	if !isWildcardName(attr.Name) {
+		wanted = nonNil(typeIDs)
+	}
+	properties, err := propertiesFor(ctx, provider, focus, wanted)
 	if err != nil {
 		return nil, err
 	}
@@ -743,15 +835,27 @@ func concreteValuesFor(ctx context.Context, provider DataProvider, focus Set, ty
 
 // propertiesFor fetches the relationships of every concept in the focus set.
 //
+// A non-nil typeIDs says that only rows of those types can change the answer.
+// A TypedPropertiesProvider is then asked for just them; any other provider
+// returns every type, so callers still check each row's type.
+//
 // A provider that implements BatchPropertiesProvider answers in one call. Without
 // it this falls back to PropertiesByGroup once per concept — the N+1 the interface
 // forces, which against SNOMED International means ~110,000 round trips for
 // `< 404684003 : 363698007 = *`. The optional capability is how that is fixed
 // without widening DataProvider and breaking every implementation.
-func propertiesFor(ctx context.Context, provider DataProvider, focus Set) (map[string]map[int][]Relationship, error) {
+func propertiesFor(ctx context.Context, provider DataProvider, focus, typeIDs Set) (map[string]map[int][]Relationship, error) {
 	ids := toIDSlice(focus)
 	if len(ids) == 0 {
 		return map[string]map[int][]Relationship{}, nil
+	}
+
+	if typed, ok := provider.(TypedPropertiesProvider); ok && typeIDs != nil {
+		out, err := typed.PropertiesByGroupOfTypes(ctx, ids, typeIDs)
+		if err != nil {
+			return nil, providerError(ctx, "PropertiesByGroupOfTypes", err)
+		}
+		return out, nil
 	}
 
 	if batch, ok := provider.(BatchPropertiesProvider); ok {
@@ -841,7 +945,14 @@ func filterByAttributeGroup(ctx context.Context, focus Set, grp *ast.AttributeGr
 
 	// Fetched once for the whole focus set rather than once per concept; see
 	// propertiesFor.
-	properties, err := propertiesFor(ctx, provider, focus)
+	// A provider may omit a group with no row of the clauses' types, which is
+	// only safe when such a group would not have matched: `{ [0..0] a = x }`
+	// counts it.
+	var wanted Set
+	if _, ok := provider.(TypedPropertiesProvider); ok && !groupSatisfiesSet(nil, tree) {
+		wanted = groupTypes(tree.leaves())
+	}
+	properties, err := propertiesFor(ctx, provider, focus, wanted)
 	if err != nil {
 		return nil, err
 	}
@@ -882,10 +993,26 @@ func filterByAttributeGroup(ctx context.Context, focus Set, grp *ast.AttributeGr
 	return out, nil
 }
 
+// groupTypes is the union of the clauses' attribute types, or nil when a clause
+// is named `*` and so no type can be left out.
+func groupTypes(clauses []attrClause) Set {
+	for _, c := range clauses {
+		if c.anyType {
+			return nil
+		}
+	}
+	out := NewSet()
+	for _, c := range clauses {
+		out = out.Union(c.typeIDs)
+	}
+	return out
+}
+
 // attrClause is a pre-resolved attribute sub-clause for group evaluation.
 type attrClause struct {
 	op          string
 	typeIDs     Set
+	anyType     bool // the attribute name is `*`
 	valueSet    Set
 	valueIsAny  bool
 	cardinality *ast.Cardinality
@@ -1022,7 +1149,7 @@ func resolveAttrClause(ctx context.Context, a *ast.Attribute, provider DataProvi
 	}
 
 	if isConcreteValue(a.Value) {
-		c := attrClause{op: a.Op, typeIDs: typeIDs, cardinality: a.Cardinality, isConcrete: true, reverse: a.Reverse}
+		c := attrClause{op: a.Op, typeIDs: typeIDs, anyType: isWildcardName(a.Name), cardinality: a.Cardinality, isConcrete: true, reverse: a.Reverse}
 		switch v := a.Value.(type) {
 		case *ast.IntegerValue, *ast.DecimalValue:
 			c.concreteKind = concreteKindNumeric
@@ -1047,7 +1174,7 @@ func resolveAttrClause(ctx context.Context, a *ast.Attribute, provider DataProvi
 		return attrClause{}, fmt.Errorf("unsupported attribute operator %q", a.Op)
 	}
 
-	c := attrClause{op: a.Op, typeIDs: typeIDs, cardinality: a.Cardinality, reverse: a.Reverse}
+	c := attrClause{op: a.Op, typeIDs: typeIDs, anyType: isWildcardName(a.Name), cardinality: a.Cardinality, reverse: a.Reverse}
 	if _, isAny := a.Value.(*ast.Any); isAny {
 		c.valueIsAny = true
 		return c, nil
@@ -2706,8 +2833,13 @@ func filterByConcreteValue(ctx context.Context, focus Set, attr *ast.Attribute, 
 		// break, which made [0..0], [1..1] and [2..*] all behave as "at least
 		// one".
 		matches := 0
-		for _, typeID := range typeIDList {
-			for _, cv := range valuesByConcept[id][typeID] {
+		// Over what the concept HAS, not over every requested type: `*` names
+		// every concept, which made this quadratic.
+		for typeID, values := range valuesByConcept[id] {
+			if !typeIDs.Contains(typeID) {
+				continue
+			}
+			for _, cv := range values {
 				switch {
 				case haveNumeric && (cv.Kind == "integer" || cv.Kind == "decimal"):
 					stored, ok := parseNumber(cv.Value)

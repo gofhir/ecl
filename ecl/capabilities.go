@@ -15,6 +15,8 @@ import "context"
 //   - PropertiesByGroup and ConcreteValues are per-concept BY SIGNATURE, so a
 //     broad refinement issues one query per focus concept. Against SNOMED
 //     International, `< 404684003 : 363698007 = *` is ~110,000 round trips.
+//   - PropertiesByGroup has no way to say which attribute types matter, so a
+//     refinement naming one type still reads every relationship.
 //   - RelationshipTargets returns a Set, losing the inbound multiplicity that a
 //     cardinality on a reverse attribute needs and the per-type total that "!="
 //     needs. Those forms return ErrUnsupportedFeature without this.
@@ -53,6 +55,23 @@ import "context"
 // means "ungrouped", as in PropertiesByGroup.
 type BatchPropertiesProvider interface {
 	PropertiesByGroupBatch(ctx context.Context, conceptIDs []string) (map[string]map[int][]Relationship, error)
+}
+
+// TypedPropertiesProvider answers PropertiesByGroupBatch limited to the given
+// attribute types.
+//
+// Implement it so a refinement reads only the rows it can match, rather than
+// every attribute of every focus concept. The result holds what
+// PropertiesByGroup would return for each concept, without the rows of other
+// types; a group or a concept left with none may be absent. The set typeIDs is
+// never nil, and an empty one asks for no type at all.
+//
+// It is never called when the types cannot be restricted — an attribute named
+// `*`, or a group condition such as `{ [0..0] a = x }` that a group of other
+// types satisfies — so implement BatchPropertiesProvider as well, or those
+// refinements fall back to one PropertiesByGroup call per concept.
+type TypedPropertiesProvider interface {
+	PropertiesByGroupOfTypes(ctx context.Context, conceptIDs []string, typeIDs Set) (map[string]map[int][]Relationship, error)
 }
 
 // BatchConcreteValuesProvider answers ConcreteValues for many (concept, type)

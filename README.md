@@ -136,6 +136,7 @@ answers well; the evaluator falls back or reports the forms it cannot handle.
 | Interface | What it unlocks |
 |---|---|
 | `BatchPropertiesProvider` | One query per refinement instead of one per focus concept. Measured against the bundled fixture: 27 calls → 1. |
+| `TypedPropertiesProvider` | `BatchPropertiesProvider` limited to the attribute types a refinement names, so only those rows are read. Not called when the types cannot be restricted (`*` as the name, or a group such as `{ [0..0] a = x }`), so implement `BatchPropertiesProvider` too. |
 | `BatchConcreteValuesProvider` | The same for concrete-value comparisons, which otherwise cost N×T calls. |
 | `InboundRelationshipsProvider` | `[m..n] R attr = value` and `R attr != value`, which need the inbound count and the per-type total that `RelationshipTargets` cannot return. |
 | `NegatingDescriptionProvider` | `{{ D term != … }}`, `{{ D language != … }}`, `{{ D type != … }}`, whose negation is per description ROW and cannot be emulated with set arithmetic. |
@@ -147,7 +148,7 @@ answers well; the evaluator falls back or reports the forms it cannot handle.
 | `MemberRowColumnsProvider` | `{{ M active = … }}`, `{{ M moduleId = … }}` and `{{ M effectiveTime = … }}`, sent to `RefsetMembersFiltered` as the member row's own RF2 columns (`active` as `"1"`/`"0"`). A declaration with no query of its own: a provider that has not made it would look those columns up as additional fields and answer the empty set. |
 
 The reference provider in [`ecl/providertest/fixture.go`](ecl/providertest/fixture.go)
-implements all ten; read it for a worked example. `providertest.VerifyContract`
+implements all eleven; read it for a worked example. `providertest.VerifyContract`
 has a check per capability, asserting that it agrees with the required method it
 replaces — a batch that disagrees with its per-concept equivalent would silently
 decide every answer.

@@ -43,8 +43,12 @@ var semBlocks = []string{
 }
 
 func TestMetamorphic_FilterBlocks(t *testing.T) {
+	forEachMode(t, metamorphicFilterBlocks)
+}
+
+func metamorphicFilterBlocks(t *testing.T, m providerMode) {
 	t.Run("per dimension", func(t *testing.T) {
-		filterBlockRelations(t, semanticsProvider(), map[string]string{
+		filterBlockRelations(t, m.wrap(semanticsProvider()), map[string]string{
 			// Two term clauses in one block cannot travel on one call, so the
 			// evaluator reports them unsupported (see H2 in semantics_test.go)
 			// and the in-block relations have nothing to compare for these.
@@ -56,7 +60,7 @@ func TestMetamorphic_FilterBlocks(t *testing.T) {
 	// With ecl.DescriptionRowMatcher every pair is answered and every relation
 	// holds.
 	t.Run("per row", func(t *testing.T) {
-		filterBlockRelations(t, semanticsRowsProvider(), map[string]string{})
+		filterBlockRelations(t, m.wrap(semanticsRowsProvider()), map[string]string{})
 	})
 }
 
@@ -114,7 +118,11 @@ var algebraExprs = []string{
 }
 
 func TestMetamorphic_SetAlgebra(t *testing.T) {
-	ev := newEvalCache(standardProvider(t))
+	forEachMode(t, metamorphicSetAlgebra)
+}
+
+func metamorphicSetAlgebra(t *testing.T, m providerMode) {
+	ev := newEvalCache(m.wrap(standardProvider(t)))
 	var got []string
 	for i, a := range algebraExprs {
 		ra := ev.ids(t, a)
@@ -177,7 +185,11 @@ var numericLiterals = []string{
 
 func TestMetamorphic_NumericComparisons(t *testing.T) {
 	require64BitInt(t)
-	ev := newEvalCache(semanticsProvider())
+	forEachMode(t, metamorphicNumericComparisons)
+}
+
+func metamorphicNumericComparisons(t *testing.T, m providerMode) {
+	ev := newEvalCache(m.wrap(semanticsProvider()))
 	q := func(op, lit string) []string {
 		return ev.ids(t, fmt.Sprintf(`* : %s %s #%s`, semStrength, op, lit))
 	}
