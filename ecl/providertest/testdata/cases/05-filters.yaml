@@ -96,11 +96,43 @@ cases:
   # through Evaluate, which has nothing to resolve for it.
   - name: member field filter with a string value
     expression: '^ 900000000000497000 {{ M mapTarget = "G30.9" }}'
+    requires: [MemberSearchTermsProvider]
     expectedIds: ["22298006"]
 
   - name: member field filter with a negated string value
     expression: '^ 900000000000497000 {{ M mapTarget != "G30.9" }}'
+    requires: [MemberSearchTermsProvider]
     expectedIds: ["73211009"]
+
+  - name: a member string set matches any of its terms
+    expression: '^ 447562003 {{ M mapTarget = ("I10" "I20") }}'
+    requires: [MemberSearchTermsProvider]
+    expectedIds: ["95566004"]
+
+  - name: a member string uses word prefixes by default
+    expression: '^ 447562003 {{ M mapTarget = "I1" }}'
+    requires: [MemberSearchTermsProvider]
+    expectedIds: ["95566004"]
+
+  - name: a member wildcard can match a suffix
+    expression: '^ 447562003 {{ M mapTarget = wild:"I*" }}'
+    requires: [MemberSearchTermsProvider]
+    expectedIds: ["95566004"]
+
+  - name: a member wildcard without a star requires the whole value
+    expression: '^ 447562003 {{ M mapTarget = wild:"I1" }}'
+    requires: [MemberSearchTermsProvider]
+    expectedIds: []
+
+  - name: a negated mixed member set excludes rows matching either term
+    expression: '^ 447562003 {{ M mapTarget != ("I10" wild:"I15*") }}'
+    requires: [MemberSearchTermsProvider]
+    expectedIds: []
+
+  - name: a negated member set still allows a different row
+    expression: '^ 447562003 {{ M mapTarget != (wild:"I10" "X") }}'
+    requires: [MemberSearchTermsProvider]
+    expectedIds: ["95566004"]
 
   # The default "match" search type is word-prefix, not substring: every word of
   # the search term must be a prefix of some word of the description, in any
@@ -366,18 +398,22 @@ cases:
   # clauses go to ecl.RefsetFieldProjector, which takes them all on one call.
   - name: one clause selects the member that has a matching row
     expression: '^ 447562003 {{ M mapGroup = "2" }}'
+    requires: [MemberSearchTermsProvider]
     expectedIds: ["95566004"]
 
   - name: another clause, matching a different row of the same member
     expression: '^ 447562003 {{ M mapTarget = "I10" }}'
+    requires: [MemberSearchTermsProvider]
     expectedIds: ["95566004"]
 
   - name: two clauses satisfied by DIFFERENT rows do not match
     expression: '^ 447562003 {{ M mapGroup = "2", mapTarget = "I10" }}'
+    requires: [MemberSearchTermsProvider, RefsetFieldProjector]
     expectedIds: []
 
   - name: two clauses satisfied by the same row match
     expression: '^ 447562003 {{ M mapGroup = "2", mapTarget = "I15.9" }}'
+    requires: [MemberSearchTermsProvider, RefsetFieldProjector]
     expectedIds: ["95566004"]
 
   # Two negations in one block, and a negated term set. Both are decided per

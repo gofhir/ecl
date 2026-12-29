@@ -751,17 +751,7 @@ func (v *astBuilder) buildTermFilter(ctx grammar.ITermfilterContext) *ast.TermFi
 	if concrete.Stringcomparisonoperator() != nil {
 		op = v.extractComparisonOp(concrete.Stringcomparisonoperator().GetText())
 	}
-	var terms []ast.SearchTerm
-	if c := concrete.Typedsearchterm(); c != nil {
-		terms = append(terms, extractTypedSearchTerm(c))
-	} else if set, ok := concrete.Typedsearchtermset().(*grammar.TypedsearchtermsetContext); ok && set != nil {
-		// A set has any-of semantics and each member declares its own search
-		// style. Taking GetText() of the whole set used to produce one "term"
-		// containing the parentheses and the inner quotes, which matched nothing.
-		for _, tst := range set.AllTypedsearchterm() {
-			terms = append(terms, extractTypedSearchTerm(tst))
-		}
-	}
+	terms := typedSearchTerms(concrete.Typedsearchterm(), concrete.Typedsearchtermset())
 	if len(terms) == 0 {
 		return nil
 	}
@@ -771,6 +761,21 @@ func (v *astBuilder) buildTermFilter(ctx grammar.ITermfilterContext) *ast.TermFi
 	tf.Term = terms[0].Text           //nolint:staticcheck // deprecated field kept populated for v1 readers
 	tf.MatchType = terms[0].MatchType //nolint:staticcheck // deprecated field kept populated for v1 readers
 	return tf
+}
+
+// typedSearchTerms keeps each term's own search style in both description
+// filters and member field filters. A set matches any of its terms.
+func typedSearchTerms(single grammar.ITypedsearchtermContext, set grammar.ITypedsearchtermsetContext) []ast.SearchTerm {
+	if single != nil {
+		return []ast.SearchTerm{extractTypedSearchTerm(single)}
+	}
+	var terms []ast.SearchTerm
+	if set != nil {
+		for _, term := range set.AllTypedsearchterm() {
+			terms = append(terms, extractTypedSearchTerm(term))
+		}
+	}
+	return terms
 }
 
 // extractTypedSearchTerm returns one typedsearchterm with its match-type
@@ -1376,8 +1381,9 @@ func (v *astBuilder) buildMemberFieldFilter(ctx grammar.IMemberfieldfilterContex
 		}
 	case concrete.Stringcomparisonoperator() != nil:
 		f.Op = v.extractComparisonOp(concrete.Stringcomparisonoperator().GetText())
-		if ts := concrete.Typedsearchterm(); ts != nil {
-			f.Value = &ast.StringValue{Value: extractTypedSearchTerm(ts).Text}
+		f.Terms = typedSearchTerms(concrete.Typedsearchterm(), concrete.Typedsearchtermset())
+		if len(f.Terms) == 1 {
+			f.Value = &ast.StringValue{Value: f.Terms[0].Text}
 		}
 	case concrete.Booleancomparisonoperator() != nil:
 		f.Op = v.extractComparisonOp(concrete.Booleancomparisonoperator().GetText())

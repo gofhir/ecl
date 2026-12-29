@@ -416,7 +416,10 @@ type DescriptionIDFilter struct {
 type MemberFieldFilter struct {
 	FieldName string
 	Op        string
-	Value     Expression // concept ref set or expression constraint
+	Value     Expression // literal or expression constraint
+	// Terms takes precedence over Value for string searches. A single
+	// term also populates Value for readers of the original AST.
+	Terms []SearchTerm
 }
 
 // --- History supplement ---.

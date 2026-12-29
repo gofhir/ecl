@@ -161,6 +161,7 @@ func WithoutRowMatcher(p ecl.DataProvider) ecl.DataProvider {
 		ecl.DescriptionIDProvider
 		ecl.RefsetFieldProjector
 		ecl.MemberRowColumnsProvider
+		ecl.MemberSearchTermsProvider
 		ecl.DescriptionMetadataProvider
-	}{ref, ref, ref, ref, ref, ref, ref, ref, ref, ref, ref}
+	}{ref, ref, ref, ref, ref, ref, ref, ref, ref, ref, ref, ref}
 }

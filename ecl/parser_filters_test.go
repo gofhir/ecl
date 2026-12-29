@@ -26,6 +26,17 @@ func filterOf[T ast.Filter](t *testing.T, expr string) T {
 	return zero
 }
 
+func TestParse_MemberSearchTerms(t *testing.T) {
+	single := filterOf[*ast.MemberFieldFilter](t, `^ 447562003 {{ M mapTarget = "I10" }}`)
+	require.Equal(t, &ast.StringValue{Value: "I10"}, single.Value, "legacy single-term value")
+	require.Equal(t, []ast.SearchTerm{{Text: "I10", MatchType: "match"}}, single.Terms)
+
+	const set = `("X" wild:"A\\*B")`
+	member := filterOf[*ast.MemberFieldFilter](t, `^ 447562003 {{ M mapTarget = `+set+` }}`)
+	description := filterOf[*ast.TermFilter](t, `* {{ D term = `+set+` }}`)
+	require.Equal(t, description.Terms, member.Terms, "preserve each term's type and wildcard escapes")
+}
+
 // TestParse_TermFilterDecodesEscapes covers the escape sequences the grammar
 // defines. The raw token text keeps the backslashes, so a term that reached the
 // provider undecoded searched for the backslash too and never matched.

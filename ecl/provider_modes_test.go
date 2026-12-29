@@ -23,6 +23,7 @@ type batchOnly struct {
 	ecl.DescriptionIDProvider
 	ecl.RefsetFieldProjector
 	ecl.MemberRowColumnsProvider
+	ecl.MemberSearchTermsProvider
 	ecl.DescriptionMetadataProvider
 }
 
@@ -34,6 +35,7 @@ type noBatch struct {
 	ecl.DescriptionIDProvider
 	ecl.RefsetFieldProjector
 	ecl.MemberRowColumnsProvider
+	ecl.MemberSearchTermsProvider
 	ecl.DescriptionMetadataProvider
 }
 
@@ -64,7 +66,7 @@ func asBatchOnly(p ecl.DataProvider) ecl.DataProvider {
 		p, p.(ecl.BatchPropertiesProvider), p.(ecl.BatchConcreteValuesProvider),
 		p.(ecl.InboundRelationshipsProvider), p.(ecl.NegatingDescriptionProvider), p.(ecl.DialectAliasResolver),
 		p.(ecl.DescriptionIDProvider), p.(ecl.RefsetFieldProjector), p.(ecl.MemberRowColumnsProvider),
-		p.(ecl.DescriptionMetadataProvider),
+		p.(ecl.MemberSearchTermsProvider), p.(ecl.DescriptionMetadataProvider),
 	}
 	if rows, ok := p.(ecl.DescriptionRowMatcher); ok {
 		return batchOnlyRows{b, rows}
@@ -76,7 +78,7 @@ func asNoBatch(p ecl.DataProvider) ecl.DataProvider {
 	b := noBatch{
 		p, p.(ecl.InboundRelationshipsProvider), p.(ecl.NegatingDescriptionProvider), p.(ecl.DialectAliasResolver),
 		p.(ecl.DescriptionIDProvider), p.(ecl.RefsetFieldProjector), p.(ecl.MemberRowColumnsProvider),
-		p.(ecl.DescriptionMetadataProvider),
+		p.(ecl.MemberSearchTermsProvider), p.(ecl.DescriptionMetadataProvider),
 	}
 	if rows, ok := p.(ecl.DescriptionRowMatcher); ok {
 		return noBatchRows{b, rows}

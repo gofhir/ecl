@@ -45,7 +45,7 @@ type Case struct {
 	Skip string `yaml:"skip"`
 
 	// Requires names optional capabilities the case needs, by interface name
-	// ("DescriptionRowMatcher"). A provider without one of them passes the
+	// (e.g. "DescriptionRowMatcher"). A provider without one of them passes the
 	// case by refusing the expression with ecl.ErrUnsupportedFeature, which is
 	// what the evaluator does for it, rather than by returning ExpectedIDs.
 	Requires []string `yaml:"requires"`

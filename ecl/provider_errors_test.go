@@ -59,7 +59,7 @@ func TestEvaluate_EveryProviderFailureIsErrProvider(t *testing.T) {
 		{method: "HistoricalAssociations", expr: `22298006 {{ +HISTORY }}`},
 		{method: "ResolveIdentifier", expr: `LOINC#1234-5`},
 		{method: "MatchDialect", expr: `<< 404684003 {{ D dialectId = 900000000000508004 }}`},
-		{method: "RefsetMembersFiltered", expr: `^ 447562003 {{ M mapGroup = "2" }}`},
+		{method: "RefsetMembersFiltered", expr: `^ 447562003 {{ M mapGroup = #2 }}`},
 	} {
 		t.Run(tc.method, func(t *testing.T) {
 			p := &methodFailingProvider{base: base, fail: tc.method, called: map[string]bool{}}
