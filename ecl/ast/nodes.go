@@ -266,11 +266,20 @@ type Filter interface {
 type SearchTerm struct {
 	// Text is the term with its escape sequences decoded, except that a wild
 	// term keeps `\*` as-is so a literal asterisk stays distinguishable from a
-	// wildcard.
+	// wildcard. A decoded `\\` looks the same there: see WildPattern.
 	Text string
 
 	// MatchType is "match" (word match, the default) or "wild" (glob).
 	MatchType string
+
+	// WildPattern is a wild term without that ambiguity: `*` is the wildcard,
+	// `\*` a literal asterisk, `\\` a literal backslash, and the quote is
+	// decoded. The parser sets it for wild terms only.
+	//
+	// The evaluator uses it only while it agrees with Text, so editing Text
+	// alone keeps what the new Text means. To write a literal backslash before
+	// a wildcard or an asterisk by hand, set both fields.
+	WildPattern string
 }
 
 // TermFilter represents a description term filter ({{ term = "..." }}).

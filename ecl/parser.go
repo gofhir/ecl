@@ -753,13 +753,13 @@ func (v *astBuilder) buildTermFilter(ctx grammar.ITermfilterContext) *ast.TermFi
 	}
 	var terms []ast.SearchTerm
 	if c := concrete.Typedsearchterm(); c != nil {
-		terms = append(terms, searchTermOf(c))
+		terms = append(terms, extractTypedSearchTerm(c))
 	} else if set, ok := concrete.Typedsearchtermset().(*grammar.TypedsearchtermsetContext); ok && set != nil {
 		// A set has any-of semantics and each member declares its own search
 		// style. Taking GetText() of the whole set used to produce one "term"
 		// containing the parentheses and the inner quotes, which matched nothing.
 		for _, tst := range set.AllTypedsearchterm() {
-			terms = append(terms, searchTermOf(tst))
+			terms = append(terms, extractTypedSearchTerm(tst))
 		}
 	}
 	if len(terms) == 0 {
@@ -773,28 +773,37 @@ func (v *astBuilder) buildTermFilter(ctx grammar.ITermfilterContext) *ast.TermFi
 	return tf
 }
 
-// searchTermOf extracts one typedsearchterm with its search style.
-func searchTermOf(ctx grammar.ITypedsearchtermContext) ast.SearchTerm {
-	text, matchType := extractTypedSearchTerm(ctx)
-	return ast.SearchTerm{Text: text, MatchType: matchType}
-}
-
-// extractTypedSearchTerm returns the raw search term and its match-type
+// extractTypedSearchTerm returns one typedsearchterm with its match-type
 // modifier ("match" or "wild") from a typedsearchterm context. Falls back to
 // "match" when the expected sub-rule shape is not present.
-func extractTypedSearchTerm(ctx grammar.ITypedsearchtermContext) (term, matchType string) {
-	matchType = "match"
+func extractTypedSearchTerm(ctx grammar.ITypedsearchtermContext) ast.SearchTerm {
+	term := func(text string) ast.SearchTerm {
+		return ast.SearchTerm{Text: unescapeECLString(stripWrappingQuotes(text), false), MatchType: "match"}
+	}
 	concrete, ok := ctx.(*grammar.TypedsearchtermContext)
 	if !ok {
-		return unescapeECLString(stripWrappingQuotes(ctx.GetText()), false), matchType
+		return term(ctx.GetText())
 	}
 	if s := concrete.Matchsearchtermset(); s != nil {
-		return unescapeECLString(stripWrappingQuotes(s.GetText()), false), "match"
+		return term(s.GetText())
 	}
 	if s := concrete.Wildsearchtermset(); s != nil {
-		return unescapeECLString(stripWrappingQuotes(s.GetText()), true), "wild"
+		// Every character between the quotes counts, spaces included.
+		raw := unquote(s.GetText())
+		return ast.SearchTerm{
+			Text:      unescapeECLString(raw, true),
+			MatchType: "wild",
+			// Only the quote is decoded: `\*` and `\\` must stay apart.
+			WildPattern: unescapeQuotes(raw),
+		}
 	}
-	return unescapeECLString(stripWrappingQuotes(concrete.GetText()), false), matchType
+	return term(concrete.GetText())
+}
+
+// unescapeQuotes decodes `\"` and leaves every other escape as written. It reads
+// escapes in pairs, so the quote after `\\` is not taken as escaped.
+func unescapeQuotes(s string) string {
+	return strings.NewReplacer(`\\`, `\\`, `\"`, `"`).Replace(s)
 }
 
 // unescapeECLString decodes the escape sequences the ECL grammar defines:
@@ -841,11 +850,17 @@ func unescapeECLString(s string, keepWildEscape bool) string {
 // stripWrappingQuotes removes a single layer of surrounding quotes if present and
 // trims the whitespace that commonly surrounds the quoted content.
 func stripWrappingQuotes(s string) string {
+	return strings.TrimSpace(unquote(s))
+}
+
+// unquote removes a single layer of surrounding quotes if present, keeping what
+// is between them as written.
+func unquote(s string) string {
 	s = strings.TrimSpace(s)
 	if len(s) >= 2 && s[0] == '"' && s[len(s)-1] == '"' {
-		s = s[1 : len(s)-1]
+		return s[1 : len(s)-1]
 	}
-	return strings.TrimSpace(s)
+	return s
 }
 
 func (v *astBuilder) buildTypeFilter(ctx grammar.ITypefilterContext) *ast.TypeFilter {
@@ -1362,8 +1377,7 @@ func (v *astBuilder) buildMemberFieldFilter(ctx grammar.IMemberfieldfilterContex
 	case concrete.Stringcomparisonoperator() != nil:
 		f.Op = v.extractComparisonOp(concrete.Stringcomparisonoperator().GetText())
 		if ts := concrete.Typedsearchterm(); ts != nil {
-			term, _ := extractTypedSearchTerm(ts)
-			f.Value = &ast.StringValue{Value: term}
+			f.Value = &ast.StringValue{Value: extractTypedSearchTerm(ts).Text}
 		}
 	case concrete.Booleancomparisonoperator() != nil:
 		f.Op = v.extractComparisonOp(concrete.Booleancomparisonoperator().GetText())

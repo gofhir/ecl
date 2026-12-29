@@ -1316,16 +1316,21 @@ func evaluateFiltered(ctx context.Context, e *ast.Filtered, provider DataProvide
 // one, and otherwise per dimension — MatchDescription for the clauses it
 // carries, then MatchDialect for each dialect clause.
 //
+// A block with no active clause is answered from the active descriptions; see
+// withDescriptionDefaults.
+//
 // On the per-dimension path, dialect clauses are answered by MatchDialect, not
-// MatchDescription, so a dialect-only block must not consult MatchDescription
-// at all: zero-value Opts ask "every description", which the contract answers
-// with the empty Set.
+// MatchDescription, so a block left with dialect clauses only — one that
+// withDescriptionDefaults did not touch — must not consult MatchDescription at
+// all: zero-value Opts ask "every description", which the contract answers with
+// the empty Set.
 func filterByDescriptionBlock(ctx context.Context, descFilters []ast.Filter, result Set, wildcard bool, provider DataProvider) (Set, error) {
 	if len(descFilters) == 0 {
 		return result, nil
 	}
 	// A nil result is empty, as Evaluate reads every nil Set.
 	result = nonNil(result)
+	descFilters = withDescriptionDefaults(descFilters, provider)
 	if rows, ok := provider.(DescriptionRowMatcher); ok {
 		// The whole block on single rows, so clauses on one dimension and
 		// dialect clauses all hold on one description (H2, H3).
@@ -1378,6 +1383,70 @@ func filterByDescriptionBlock(ctx context.Context, descFilters []ast.Filter, res
 	return result, nil
 }
 
+// withDescriptionDefaults returns the clauses a description block is answered
+// from, leaving the tree as it was. "By default, only active descriptions are
+// included in the substrate" (ECL 6.8), so a block with no active clause gets
+// `active = true`; `active = *` is a clause, and keeps both.
+//
+// A provider declaring neither capability may not combine Active with the other
+// fields, so its blocks are returned as they are.
+func withDescriptionDefaults(filters []ast.Filter, provider DataProvider) []ast.Filter {
+	if _, rows := provider.(DescriptionRowMatcher); !rows && !answersDescriptionMetadata(provider) {
+		return filters
+	}
+	out := make([]ast.Filter, 0, len(filters)+1)
+	namesActive := false
+	for _, f := range filters {
+		switch x := f.(type) {
+		case *ast.ActiveFilter:
+			namesActive = true
+		case *ast.TermFilter:
+			// A hand-built node may set only the deprecated Term. Left to
+			// constrain nothing, the block would now match every active
+			// description.
+			if len(x.Terms) == 0 && x.Term != "" { //nolint:staticcheck // the deprecated field is the point
+				c := *x
+				c.Terms = []ast.SearchTerm{{Text: x.Term, MatchType: x.MatchType}} //nolint:staticcheck // as above
+				f = &c
+			}
+		}
+		out = append(out, f)
+	}
+	if !namesActive {
+		out = append(out, &ast.ActiveFilter{Value: true})
+	}
+	return out
+}
+
+// searchTermOpts is one search term as both description paths send it.
+func searchTermOpts(t ast.SearchTerm) SearchTermOpts {
+	opts := SearchTermOpts{Term: t.Text, MatchType: t.MatchType}
+	if t.MatchType == "wild" {
+		opts.WildPattern = wildPattern(t.Text, t.WildPattern)
+	}
+	return opts
+}
+
+// patternText turns a WildPattern into the Text it stands for: `\\` is decoded
+// and `\*` is not. Only those two are escapes in a pattern, whose quotes are
+// already decoded.
+var patternText = strings.NewReplacer(`\\`, `\`, `\*`, `\*`)
+
+// wildPattern returns the lossless pattern of a wild term. The declared one
+// counts only while it still says Text, so that a tree whose Text was edited,
+// or built without a pattern, keeps what Text means: `\*` is a literal
+// asterisk, and any other backslash is itself.
+func wildPattern(text, declared string) string {
+	if patternText.Replace(declared) == text {
+		return declared
+	}
+	parts := strings.Split(text, `\*`)
+	for i := range parts {
+		parts[i] = strings.ReplaceAll(parts[i], `\`, `\\`)
+	}
+	return strings.Join(parts, `\*`)
+}
+
 // matchDescriptionRows answers one description block through a
 // DescriptionRowMatcher: every clause becomes a condition the provider tests
 // on each description row, so nothing is fanned out, intersected at concept
@@ -1421,7 +1490,7 @@ func addRowCondition(ctx context.Context, f *DescriptionRowFilter, clause ast.Fi
 		}
 		c := TermCondition{Negate: x.Op == "!="}
 		for _, t := range x.Terms {
-			c.Terms = append(c.Terms, SearchTermOpts{Term: t.Text, MatchType: t.MatchType})
+			c.Terms = append(c.Terms, searchTermOpts(t))
 		}
 		f.Terms = append(f.Terms, c)
 	case *ast.ActiveFilter:
@@ -2107,13 +2176,18 @@ func termCalls(filters []ast.Filter, base DescriptionFilterOpts) []DescriptionFi
 		out := make([]DescriptionFilterOpts, 0, len(tf.Terms))
 		for _, t := range tf.Terms {
 			opts := base
-			opts.Term = t.Text
-			opts.MatchType = t.MatchType
+			setTerm(&opts, t)
 			out = append(out, opts)
 		}
 		return out
 	}
 	return []DescriptionFilterOpts{base}
+}
+
+// setTerm puts one search term into the Opts of a call.
+func setTerm(opts *DescriptionFilterOpts, t ast.SearchTerm) {
+	o := searchTermOpts(t)
+	opts.Term, opts.MatchType, opts.WildPattern = o.Term, o.MatchType, o.WildPattern
 }
 
 // fannedOutSets returns the value sets descriptionCalls expands into one call
@@ -2331,10 +2405,7 @@ func (b *descriptionOptsBuilder) addTerm(x *ast.TermFilter) error {
 	// (unsupportedDescriptionFilter), and descriptionCalls fans out a positive
 	// one, so the first term is the one this call carries.
 	if len(x.Terms) > 0 {
-		b.opts.Term = x.Terms[0].Text
-		if mt := x.Terms[0].MatchType; mt != "" {
-			b.opts.MatchType = mt
-		}
+		setTerm(&b.opts, x.Terms[0])
 	}
 	return nil
 }
