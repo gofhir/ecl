@@ -190,15 +190,13 @@ func TestEvaluate_RefsetContainingAny_NoMatch(t *testing.T) {
 // TestEvaluate_AltIdentifier_NotImplemented confirms that alternate
 // identifiers parse but the evaluator returns a clear "not yet implemented"
 // error rather than silently producing the wrong result.
+// ECL 2.3 §6.2: a reverse attribute constrains the source CONCEPT, so no
+// concrete value can satisfy it. This used to answer as the forward clause did.
 func TestEvaluate_ConcreteValue_Reverse(t *testing.T) {
-	p := newFixture()
-	// R 1142139005 = #2 on a concrete-value attribute.
-	// Concrete values have no "target concept" to reverse through.
-	// Per ECL spec, R on concrete values means: find concepts that have
-	// this concrete value — same as forward evaluation.
-	// 22298006 has 1142139005=2, so it matches.
-	got := evalECL(t, `* : R 1142139005 = #2`, p)
-	assert.True(t, got.Contains("22298006"), "22298006 has concrete value 1142139005=2")
+	expr, err := Parse(`* : R 1142139005 = #2`)
+	require.NoError(t, err)
+	_, err = Evaluate(context.Background(), expr, newFixture())
+	assert.ErrorIs(t, err, ErrUnsupportedFeature)
 }
 
 func TestEvaluate_AltIdentifier(t *testing.T) {

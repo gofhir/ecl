@@ -153,6 +153,7 @@ func WithoutRowMatcher(p ecl.DataProvider) ecl.DataProvider {
 	return struct {
 		ecl.DataProvider
 		ecl.BatchPropertiesProvider
+		ecl.TypedPropertiesProvider
 		ecl.BatchConcreteValuesProvider
 		ecl.InboundRelationshipsProvider
 		ecl.NegatingDescriptionProvider
@@ -161,5 +162,5 @@ func WithoutRowMatcher(p ecl.DataProvider) ecl.DataProvider {
 		ecl.RefsetFieldProjector
 		ecl.MemberRowColumnsProvider
 		ecl.DescriptionMetadataProvider
-	}{ref, ref, ref, ref, ref, ref, ref, ref, ref, ref}
+	}{ref, ref, ref, ref, ref, ref, ref, ref, ref, ref, ref}
 }
