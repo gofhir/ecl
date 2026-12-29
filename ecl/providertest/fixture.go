@@ -567,7 +567,7 @@ func rowMatches(d FixtureDescription, f ecl.DescriptionRowFilter, lowered [][]st
 	for i, c := range f.Terms {
 		hit := false
 		for j, t := range c.Terms {
-			if termMatches(d.Value, t.Term, t.MatchType, lowered[i][j]) {
+			if termMatches(d.Value, t, lowered[i][j]) {
 				hit = true
 				break
 			}
@@ -621,7 +621,7 @@ func timeConditionHolds(have string, c ecl.TimeCondition) bool {
 }
 
 func descriptionMatches(d FixtureDescription, opts ecl.DescriptionFilterOpts, needle string) bool {
-	if opts.Term != "" && !termMatches(d.Value, opts.Term, opts.MatchType, needle) {
+	if opts.Term != "" && !termMatches(d.Value, searchTerm(opts), needle) {
 		return false
 	}
 	if len(opts.TypeIDs) > 0 && !contains(opts.TypeIDs, d.TypeID) {
@@ -647,11 +647,22 @@ func metadataMatches(d FixtureDescription, opts ecl.DescriptionFilterOpts) bool 
 	return effectiveTimeMatches(d.EffectiveTime, opts.EffectiveTime, opts.EffectiveTimeOp)
 }
 
-func termMatches(value, term, matchType, lowerTerm string) bool {
-	switch matchType {
+// searchTerm is the one term a DescriptionFilterOpts carries.
+func searchTerm(opts ecl.DescriptionFilterOpts) ecl.SearchTermOpts {
+	return ecl.SearchTermOpts{Term: opts.Term, MatchType: opts.MatchType, WildPattern: opts.WildPattern}
+}
+
+func termMatches(value string, term ecl.SearchTermOpts, lowerTerm string) bool {
+	switch term.MatchType {
 	case "wild":
-		// Glob → simplified: '*' anywhere, case-insensitive.
-		return globMatch(strings.ToLower(value), strings.ToLower(term))
+		// A caller that predates WildPattern sends only Term.
+		var segments []string
+		if term.WildPattern != "" {
+			segments = ecl.WildSegments(strings.ToLower(term.WildPattern))
+		} else {
+			segments = splitGlob(strings.ToLower(term.Term))
+		}
+		return globMatch(strings.ToLower(value), segments)
 	default: // "match" or empty
 		return wordPrefixMatch(value, lowerTerm)
 	}
@@ -689,7 +700,8 @@ func wordPrefixMatch(value, lowerTerm string) bool {
 	return true
 }
 
-// globMatch implements the wild search type for the in-memory fixture: a '*'
+// globMatch implements the wild search type for the in-memory fixture, over the
+// literal segments between the wildcards: a '*'
 // matches any run of characters and anything else matches literally. There is no
 // '?' and no character classes, which the grammar does not offer either.
 //
@@ -697,8 +709,7 @@ func wordPrefixMatch(value, lowerTerm string) bool {
 // implementation split on '*' and treated a single-segment pattern as case 0,
 // which only checked HasPrefix -- so `wild: "Diabet"` matched
 // "Diabetes mellitus" even though the pattern asks for an exact match.
-func globMatch(s, pattern string) bool {
-	segments := splitGlob(pattern)
+func globMatch(s string, segments []string) bool {
 	if len(segments) == 1 {
 		return s == segments[0]
 	}
@@ -725,8 +736,10 @@ func globMatch(s, pattern string) bool {
 	return strings.HasSuffix(s, last)
 }
 
-// splitGlob splits a wild pattern on its unescaped '*' separators, decoding `\*`
-// into a literal asterisk inside the segments.
+// splitGlob splits the Term of a wild search on its unescaped '*' separators,
+// decoding `\*` into a literal asterisk inside the segments. Unlike
+// ecl.WildSegments it reads every other backslash as itself, since Term has
+// `\\` already decoded.
 //
 // The parser deliberately leaves `\*` encoded so a literal asterisk stays
 // distinguishable from a wildcard; splitting on a plain "*" would have turned
@@ -1095,7 +1108,7 @@ func descriptionMatchesNegated(d FixtureDescription, filter ecl.NegatedDescripti
 	opts := filter.Opts
 
 	if opts.Term != "" {
-		if termMatches(d.Value, opts.Term, opts.MatchType, needle) == filter.TermNegated {
+		if termMatches(d.Value, searchTerm(opts), needle) == filter.TermNegated {
 			return false
 		}
 	}

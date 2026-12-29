@@ -1,6 +1,9 @@
 package ecl
 
-import "context"
+import (
+	"context"
+	"strings"
+)
 
 // DataProvider abstracts the SNOMED CT data source for the ECL evaluator.
 // Consumers implement this against their storage (PostgreSQL closure tables,
@@ -173,6 +176,13 @@ type DescriptionFilterOpts struct {
 	// of the description, in any order — not a substring test.
 	MatchType string
 
+	// WildPattern is Term without the ambiguity of `\*`, for a "wild" search:
+	// `*` is the wildcard, `\*` a literal asterisk and `\\` a literal
+	// backslash. Term keeps `\\` decoded, so there `a\*b` may mean either.
+	// Read it with WildSegments. The evaluator sends it for every wild term;
+	// empty otherwise.
+	WildPattern string
+
 	// TypeIDs filters by description type SCTIDs (any-of). Empty = no filter.
 	// Examples: 900000000000003001 (FSN), 900000000000013009 (synonym).
 	TypeIDs []string
@@ -189,6 +199,30 @@ type DescriptionFilterOpts struct {
 	// EffectiveTime filters by effectiveTime (YYYYMMDD) with comparison operator.
 	EffectiveTime   string
 	EffectiveTimeOp string // "=", "!=", "<", "<=", ">", ">="
+}
+
+// WildSegments returns the literal texts between the wildcards of a
+// WildPattern, with `\*` and `\\` decoded. One segment means the pattern has no
+// wildcard and must match the whole term; otherwise the first segment is
+// anchored at the start, the last at the end, and the others follow in order.
+func WildSegments(pattern string) []string {
+	var (
+		segments []string
+		cur      strings.Builder
+	)
+	for i := 0; i < len(pattern); i++ {
+		switch c := pattern[i]; {
+		case c == '\\' && i+1 < len(pattern) && (pattern[i+1] == '*' || pattern[i+1] == '\\'):
+			i++
+			cur.WriteByte(pattern[i])
+		case c == '*':
+			segments = append(segments, cur.String())
+			cur.Reset()
+		default:
+			cur.WriteByte(c)
+		}
+	}
+	return append(segments, cur.String())
 }
 
 // ConceptFilterOpts describes concept-level metadata filters.

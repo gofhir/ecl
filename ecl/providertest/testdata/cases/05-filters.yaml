@@ -398,3 +398,40 @@ cases:
     expression: '<< 404684003 {{ D term != ("infarction" "diabetes") }}'
     requires: [DescriptionRowMatcher]
     expectedIds: ["22298006", "404684003", "64572001", "95566004"]
+
+  # ── Only active descriptions by default (ECL 6.8) ─────────────────────────
+  # "Retired cardiac infarct" is an inactive description of 22298006 and the only
+  # one with either word. Two term clauses on one row need
+  # ecl.DescriptionRowMatcher; a provider without it refuses them (requires).
+  # Answered on both paths: ecl.DescriptionMetadataProvider is enough.
+  - name: an inactive description is not matched by default, one term
+    expression: '<< 404684003 {{ D term = "retired" }}'
+    expectedIds: []
+
+  - name: an inactive description is not matched by default
+    expression: '<< 404684003 {{ D term = "retired", term = "cardiac" }}'
+    requires: [DescriptionRowMatcher]
+    expectedIds: []
+
+  - name: active star matches an inactive description
+    expression: '<< 404684003 {{ D term = "retired", term = "cardiac", active = * }}'
+    requires: [DescriptionRowMatcher]
+    expectedIds: ["22298006"]
+
+  - name: active false matches an inactive description
+    expression: '<< 404684003 {{ D term = "retired", term = "cardiac", active = false }}'
+    requires: [DescriptionRowMatcher]
+    expectedIds: ["22298006"]
+
+  # ── Wild escapes (ECL 5) ──────────────────────────────────────────────────
+  # 95566004 has "AC\DC syndrome" and 64572001 "AC*DC syndrome". `\\` is one
+  # backslash, so the `*` after it is a wildcard; `\*` is a literal asterisk.
+  # Telling them apart needs the WildPattern field: the term alone, `ac\*`, reads
+  # the same for both.
+  - name: wild escaped backslash before a wildcard
+    expression: '<< 404684003 {{ D term = wild: "ac\\*" }}'
+    expectedIds: ["95566004"]
+
+  - name: wild escaped asterisk is literal
+    expression: '<< 404684003 {{ D term = wild: "ac\*dc*" }}'
+    expectedIds: ["64572001"]

@@ -765,8 +765,10 @@ func TestSemantics_DescriptionRowsOnly(t *testing.T) {
 	both := []string{semHeart, semOther}
 	heart := []string{semHeart}
 	runSemCasesOn(t, semanticsRowsProvider(), []semCase{
-		// "corazon" is the only description in semModule; "old" is Spanish too.
-		{expr: `* {{ D moduleId != ` + semModule + `, language = es }}`, want: heart},
+		// "corazon" is the only description in semModule; "old" is Spanish too,
+		// but inactive, so only a block admitting it finds it.
+		{expr: `* {{ D moduleId != ` + semModule + `, language = es }}`, want: nil},
+		{expr: `* {{ D moduleId != ` + semModule + `, language = es, active = * }}`, want: heart},
 		{expr: `* {{ D moduleId != ` + semModule + `, term = "corazon" }}`, want: nil},
 		// A range on one row: "corazon" is at semNewTime, after the month starts.
 		{expr: `* {{ D effectiveTime >= "20240101", effectiveTime <= "20241231" }}`, want: heart},
@@ -776,7 +778,7 @@ func TestSemantics_DescriptionRowsOnly(t *testing.T) {
 		{expr: `* {{ D effectiveTime != ("` + semOldTime + `" "20230101"), term = "corazon" }}`, want: heart},
 		// A row with no time is at no time, so it passes no comparison, "!="
 		// included, as on the per-dimension path; RF2 rows always have one.
-		{expr: `* {{ D effectiveTime != ("` + semOldTime + `" "` + semNewTime + `"), term = "old" }}`, want: nil},
+		{expr: `* {{ D effectiveTime != ("` + semOldTime + `" "` + semNewTime + `"), term = "old", active = * }}`, want: nil},
 		// A negated dialect: semOther's only membership is en-GB.
 		{expr: `* {{ D dialectId != ` + semGB + ` }}`, want: heart},
 		{expr: `* {{ D term = "heart", dialectId != ` + semUS + ` }}`, want: []string{semOther}},

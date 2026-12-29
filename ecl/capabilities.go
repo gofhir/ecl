@@ -284,6 +284,12 @@ type MemberRowColumnsProvider interface {
 // as description filters, so a provider written before may ignore them and
 // answer every description. Without the declaration those filters report
 // ErrUnsupportedFeature instead.
+//
+// The declaration also covers combining Active with the other fields: the
+// evaluator adds Active = true to a description block that has no active
+// clause, because only active descriptions are matched by default. A provider
+// implementing neither this nor DescriptionRowMatcher is sent no such default,
+// and so may answer from inactive descriptions.
 type DescriptionMetadataProvider interface {
 	// AnswersDescriptionMetadata is a declaration, not a query; the evaluator
 	// only checks that it exists.
@@ -335,7 +341,8 @@ type DescriptionRowFilter struct {
 	// EffectiveTimes compare the row's effectiveTime (YYYYMMDD).
 	EffectiveTimes []TimeCondition
 
-	// Active, when non-nil, is the row's own active flag.
+	// Active, when non-nil, is the row's own active flag. It is true for a block
+	// with no active clause; nil means the block wrote `active = *`.
 	Active *bool
 
 	// Dialects are the row's own language reference set memberships.
@@ -354,6 +361,8 @@ type TermCondition struct {
 type SearchTermOpts struct {
 	Term      string
 	MatchType string
+	// WildPattern is set for a "wild" term, as in DescriptionFilterOpts.
+	WildPattern string
 }
 
 // ValueCondition holds on a row whose value is one of Values, or none of them

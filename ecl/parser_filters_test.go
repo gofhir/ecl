@@ -60,6 +60,47 @@ func TestParse_WildTermKeepsEscapedAsterisk(t *testing.T) {
 	require.Equal(t, "a*b", glob.Terms[0].Text)
 }
 
+// ECL 5: escapedWildChar = BS QM / BS BS / BS star. In a wild term `\\` is one
+// backslash and `\*` a literal asterisk; any other `*` matches any characters.
+func TestParse_WildPattern(t *testing.T) {
+	for _, tc := range []struct {
+		source, text, pattern string
+		segments              []string
+	}{
+		{source: `a\\*b`, text: `a\*b`, pattern: `a\\*b`, segments: []string{`a\`, "b"}},
+		{source: `a\*b`, text: `a\*b`, pattern: `a\*b`, segments: []string{"a*b"}},
+		{source: `a\\\*b`, text: `a\\*b`, pattern: `a\\\*b`, segments: []string{`a\*b`}},
+		{source: `a\\b`, text: `a\b`, pattern: `a\\b`, segments: []string{`a\b`}},
+		{source: `**`, text: `**`, pattern: `**`, segments: []string{"", "", ""}},
+		{source: `*`, text: `*`, pattern: `*`, segments: []string{"", ""}},
+		{source: `*ab*`, text: `*ab*`, pattern: `*ab*`, segments: []string{"", "ab", ""}},
+		{source: `a\"b`, text: `a"b`, pattern: `a"b`, segments: []string{`a"b`}},
+		{source: `a\\\"b`, text: `a\"b`, pattern: `a\\"b`, segments: []string{`a\"b`}},
+		{source: `\\`, text: `\`, pattern: `\\`, segments: []string{`\`}},
+		{source: `\*`, text: `\*`, pattern: `\*`, segments: []string{"*"}},
+		{source: `\\\\*`, text: `\\*`, pattern: `\\\\*`, segments: []string{`\\`, ""}},
+	} {
+		t.Run(tc.source, func(t *testing.T) {
+			tf := filterOf[*ast.TermFilter](t, `* {{ D term = wild:"`+tc.source+`" }}`)
+			require.Equal(t, []ast.SearchTerm{{Text: tc.text, MatchType: "wild", WildPattern: tc.pattern}}, tf.Terms)
+			require.Equal(t, tc.segments, WildSegments(tc.pattern))
+		})
+	}
+
+	mixed := filterOf[*ast.TermFilter](t, `* {{ D term = ("x*" wild:"a\\*" match:"y" wild:"\*") }}`)
+	patterns := make([]string, 0, len(mixed.Terms))
+	for _, term := range mixed.Terms {
+		patterns = append(patterns, term.WildPattern)
+	}
+	require.Equal(t, []string{"", `a\\*`, "", `\*`}, patterns, "only wild terms carry a pattern")
+}
+
+// A backslash that escapes nothing can only come from a caller; it is itself.
+func TestWildSegments_LoneBackslash(t *testing.T) {
+	require.Equal(t, []string{`a\b`}, WildSegments(`a\b`))
+	require.Equal(t, []string{`a\`}, WildSegments(`a\`))
+}
+
 // TestParse_TermFilterSet covers a set of terms. GetText() of the whole set used
 // to be stored as one term, parentheses and inner quotes included, which no
 // provider could match.

@@ -79,12 +79,19 @@ descriptions:
   - {id: "751000000101", concept: "404684003", language: "en", typeId: "900000000000003001", value: "Clinical finding"}
   - {id: "751000000102", concept: "22298006",  language: "en", typeId: "900000000000003001", value: "Myocardial infarction"}
   - {id: "751000000103", concept: "22298006",  language: "es", typeId: "900000000000013009", value: "Infarto de miocardio"}
+  # Inactive, for the default of ECL 6.8: only active descriptions are matched
+  # unless the filter says otherwise.
+  - {id: "751000000105", concept: "22298006",  language: "en", typeId: "900000000000013009", value: "Retired cardiac infarct", active: false}
   - {id: "751000000104", concept: "73211009",  language: "en", typeId: "900000000000003001", value: "Diabetes mellitus"}
   - {concept: "11687002",  language: "en", typeId: "900000000000003001", value: "Type 1 diabetes mellitus"}
   # Carries a literal double quote so a term filter can exercise the \" escape.
   - {concept: "11687002",  language: "en", typeId: "900000000000013009", value: 'Type 1 "brittle" diabetes'}
   - {concept: "64572001",  language: "en", typeId: "900000000000003001", value: "Disease"}
   - {concept: "95566004",  language: "en", typeId: "900000000000003001", value: "Hypertensive disorder"}
+  # A literal backslash and a literal asterisk, which only the wild escapes tell
+  # apart.
+  - {concept: "95566004",  language: "en", typeId: "900000000000003001", value: 'AC\DC syndrome'}
+  - {concept: "64572001",  language: "en", typeId: "900000000000003001", value: "AC*DC syndrome"}
 
 relationships:
   # Myocardial infarction: site = body structure, morphology = infarct
