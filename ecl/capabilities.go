@@ -292,6 +292,14 @@ type MemberRowColumnsProvider interface {
 	AnswersMemberRowColumns()
 }
 
+// MemberSearchTermsProvider declares that RefsetMembersFiltered and, when
+// implemented, ProjectRefsetField honor MemberFilterOpts.Terms. Without it a
+// string search on a member field reports ErrUnsupportedFeature, since even
+// a single unqualified term asks for word prefixes, not equality.
+type MemberSearchTermsProvider interface {
+	AnswersMemberSearchTerms()
+}
+
 // DescriptionMetadataProvider declares that MatchDescription and its
 // capability variants honor the description metadata fields of
 // DescriptionFilterOpts: Active, ModuleIDs and EffectiveTime/EffectiveTimeOp.

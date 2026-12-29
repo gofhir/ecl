@@ -3568,6 +3568,16 @@ func effectiveTimeValues(x *ast.EffectiveTimeFilter) []string {
 // node type: *ast.StringValue". That made every `{{ M mapTarget = "..." }}` fail
 // at runtime even though the README listed memberField as supported.
 func oneMemberFilterOpts(ctx context.Context, field *ast.MemberFieldFilter, provider DataProvider) (MemberFilterOpts, error) {
+	if len(field.Terms) > 0 {
+		if _, ok := provider.(MemberSearchTermsProvider); !ok {
+			return MemberFilterOpts{}, fmt.Errorf("%w: string searches on member fields require ecl.MemberSearchTermsProvider", ErrUnsupportedFeature)
+		}
+		opts := MemberFilterOpts{FieldName: field.FieldName, Op: field.Op}
+		for _, term := range field.Terms {
+			opts.Terms = append(opts.Terms, searchTermOpts(term))
+		}
+		return opts, nil
+	}
 	var valueSet Set
 	if field.Value != nil {
 		lit, ok, err := literalText(field.Value)

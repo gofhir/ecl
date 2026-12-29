@@ -135,7 +135,9 @@ func runCase(ctx context.Context, suiteName string, c Case, provider ecl.DataPro
 
 // capabilities are the optional interfaces a case may require, by name.
 var capabilities = map[string]func(ecl.DataProvider) bool{
-	"DescriptionRowMatcher": func(p ecl.DataProvider) bool { _, ok := p.(ecl.DescriptionRowMatcher); return ok },
+	"DescriptionRowMatcher":     func(p ecl.DataProvider) bool { _, ok := p.(ecl.DescriptionRowMatcher); return ok },
+	"MemberSearchTermsProvider": func(p ecl.DataProvider) bool { _, ok := p.(ecl.MemberSearchTermsProvider); return ok },
+	"RefsetFieldProjector":      func(p ecl.DataProvider) bool { _, ok := p.(ecl.RefsetFieldProjector); return ok },
 }
 
 // missingCapability returns the first required capability the provider lacks,

@@ -274,5 +274,9 @@ const (
 type MemberFilterOpts struct {
 	FieldName string
 	Op        string // "=" or "!="
-	ValueSet  Set    // pre-resolved concept IDs
+	ValueSet  Set    // pre-resolved concept IDs or literal values
+	// Terms replaces ValueSet for string searches (MemberSearchTermsProvider).
+	// On a row with this column, "=" matches any term and "!=" matches none.
+	// Each term uses the same word-prefix or wildcard rules as a description.
+	Terms []SearchTermOpts
 }

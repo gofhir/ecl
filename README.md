@@ -5,7 +5,7 @@
 [![Release](https://img.shields.io/github/v/release/gofhir/ecl)](https://github.com/gofhir/ecl/releases)
 [![License](https://img.shields.io/badge/License-Apache_2.0-blue.svg)](LICENSE)
 
-Embeddable parser and evaluator for the SNOMED CT **Expression Constraint Language (ECL) v2.2** in pure Go. Comes with parsers for **SNOMED Compositional Grammar (SCG)** and a **Machine Readable Concept Model (MRCM)** validator, plus a `gofhir-ecl` CLI and a 160-case conformance suite.
+Embeddable parser and evaluator for the SNOMED CT **Expression Constraint Language (ECL) v2.2** in pure Go. Comes with parsers for **SNOMED Compositional Grammar (SCG)** and a **Machine Readable Concept Model (MRCM)** validator, plus a `gofhir-ecl` CLI and a 166-case conformance suite.
 
 ```go
 // The path repeats "ecl" because the module is github.com/gofhir/ecl and the
@@ -29,7 +29,7 @@ ECL is the standard query language for SNOMED CT. Until now, evaluating it from 
 - ✅ **SCG** parser, renderer and validator — `Parse` and `String` round-trip, checked by a fuzz target
 - ✅ **MRCM** loader + validator (uses ECL evaluator internally) — domain, range, grouped, and both cardinalities including **per relationship group**
 - ✅ **SCTID** Verhoeff checksum + partition validation
-- ✅ **160/160** bundled conformance cases pass, all executed by CI
+- ✅ **166/166** bundled conformance cases pass, all executed by CI
 - ✅ **121/121** of SNOMED International's [official ECL examples](ecl/testdata/official-examples/) parse — the one test suite this project did not write
 - ✅ **Fuzzed parser** with bounded input, so an expression from a URL cannot stall the process
 - 📦 Latest release: see [GitHub Releases](https://github.com/gofhir/ecl/releases)
@@ -45,10 +45,11 @@ bad data:
 | `{{ D term != … }}`, `{{ D language != … }}`, `{{ D type != … }}`, **unless** the provider implements `NegatingDescriptionProvider` | Negating a description filter is a per-ROW operation: a concept with both an FSN and a Spanish synonym satisfies `language != es` through its FSN, so set subtraction is wrong. Negated **concept** filters (`{{ C … != … }}`) always work. |
 | `{{ D dialect = en-gb }}` (alias form), **unless** the provider implements `DialectAliasResolver` | Mapping a dialect alias to a language reference set's SCTID is terminology data — only the international English aliases are universal, and the same alias can name different refsets in different editions. With the capability this works; `{{ D dialectId = 900000000000508004 }}` always does. |
 | `^[a,b]` and `^[*]` — a projection naming several fields, or every field | Those are a table; a `Set` is one column of concept ids. Naming a SINGLE field works, given a `RefsetFieldProjector`. |
-| A `{{ M … }}` block with more than one clause, **unless** the provider implements `RefsetFieldProjector` | The clauses of one block must hold on ONE member row, and `RefsetMembersFiltered` takes one clause at a time — so composing them here would accept a concept whose *different* rows satisfy different clauses. A single clause always works, and so do separate blocks of one clause each: `^ R {{ M a }} {{ M b }}` may be satisfied by different rows, so each block is answered on its own and the members intersected. Over a projection, `^ [field] R`, every block holds on the projected row. |
+| A `{{ M … }}` block with more than one clause, **unless** the provider implements `RefsetFieldProjector` | The clauses of one block must hold on ONE member row, and `RefsetMembersFiltered` takes one clause at a time — so composing them here would accept a concept whose *different* rows satisfy different clauses. A single clause needs no projector, and neither do separate blocks of one clause each: `^ R {{ M a }} {{ M b }}` may be satisfied by different rows, so each block is answered on its own and the members intersected. Over a projection, `^ [field] R`, every block holds on the projected row. |
 | `{{ D active … }}`, `{{ D moduleId … }}`, `{{ D effectiveTime … }}` and their unprefixed forms, **unless** the provider implements `DescriptionMetadataProvider`; and `{{ D moduleId != … }}` **unless** the provider implements `DescriptionRowMatcher` | A provider written before these were sent may ignore the fields and answer every description. A negated module has no carrier in `DescriptionFilterOpts`. Use `{{ C … }}` to filter the concept instead. |
 | A `{{ M … }}` filter whose focus has no `^` — `< R {{ M … }}` | The grammar admits it, but a member filter filters member rows, and the focus has none. Write `^ R {{ M … }}`. |
-| `{{ M active … }}`, `{{ M moduleId … }}`, `{{ M effectiveTime … }}`, **unless** the provider implements `MemberRowColumnsProvider`; and an ordered `effectiveTime` comparison in a member filter in any case | These are columns of the member ROW, not of the referenced concept. A provider must declare that it answers them, because one that does not would return no members rather than an error. `MemberFilterOpts` compares by equality, so `>=` on a member's effectiveTime has no carrier. |
+| A member string search such as `{{ M mapTarget = ("I10" wild:"I2*") }}`, **unless** the provider implements `MemberSearchTermsProvider` | Even a single plain string asks for word-prefix matching. A provider that only compares literal values would silently miss matches. |
+| `{{ M active … }}`, `{{ M moduleId … }}`, `{{ M effectiveTime … }}`, **unless** the provider implements `MemberRowColumnsProvider`; and an ordered `effectiveTime` comparison in a member filter in any case | These are columns of the member ROW, not of the referenced concept. A provider must declare that it answers them, because one that does not would return no members rather than an error. `MemberFilterOpts` compares dates by equality, so `>=` on a member's effectiveTime has no carrier. |
 | A **negated** term filter with a set of terms — `{{ D term != ("a" "b") }}`, **unless** the provider implements `DescriptionRowMatcher` | One description row has to fail every value, so it cannot be decomposed: intersecting per-term negations would accept a concept with one row failing the first term and a different row failing the second. The positive set form works. |
 | A cardinality or `!=` on a reverse (`R`) attribute, **unless** the provider implements `InboundRelationshipsProvider` | `RelationshipTargets` returns a `Set`, so it loses the inbound count and the per-type total. With the capability these work. |
 | A reverse (`R`) attribute **inside an attribute group** — `{ R attr = value }` | Braces assert that the clauses share one relationship group *of the focus concept*, and a reverse relationship belongs to the source, so the focus has no group to constrain. Write it outside the braces. See the note below. |
@@ -145,6 +146,7 @@ answers well; the evaluator falls back or reports the forms it cannot handle.
 | `RefsetFieldProjector` | `^ [targetComponentId] X`, which returns a member field instead of the members — and a `{{ M … }}` block with **more than one clause**, whose clauses must hold on one member row. Only the provider knows which fields hold a component id, so it is the one that refuses the others. |
 | `DescriptionRowMatcher` | A whole `{{ D … }}` block on single description rows: two term clauses in one block, a term or `active` with a dialect, two negations in one block — every clause holding on ONE description. Without it those are refused, or answered per dimension. When implemented, every description block goes through it. |
 | `DescriptionMetadataProvider` | `{{ D active = … }}`, `{{ D moduleId = … }}`, `{{ D effectiveTime … }}` and the same filters with no prefix, which the grammar makes description filters. A declaration that `MatchDescription` honours `DescriptionFilterOpts.Active`, `ModuleIDs` and `EffectiveTime`: they were always in the contract, but were not sent until these filters were read as description filters. With it (or `DescriptionRowMatcher`), a block with no `active` clause is sent `Active = true`. |
+| `MemberSearchTermsProvider` | Honor `MemberFilterOpts.Terms` in `RefsetMembersFiltered` and `ProjectRefsetField`. Each term uses description-style word prefixes in any order or a `wild:` pattern. A row with the column satisfies `=` if any term matches and `!=` if none do. |
 | `MemberRowColumnsProvider` | `{{ M active = … }}`, `{{ M moduleId = … }}` and `{{ M effectiveTime = … }}`, sent to `RefsetMembersFiltered` as the member row's own RF2 columns (`active` as `"1"`/`"0"`). A declaration with no query of its own: a provider that has not made it would look those columns up as additional fields and answer the empty set. |
 
 The reference provider in [`ecl/providertest/fixture.go`](ecl/providertest/fixture.go)
@@ -196,7 +198,7 @@ history profiles nest. A check your data cannot exercise is **skipped with a
 reason**, not failed, so read the output: a provider that skips most of the suite
 has not been verified.
 
-`providertest.VerifyFixture(t)` is the other half. It runs the 160 bundled cases
+`providertest.VerifyFixture(t)` is the other half. It runs the 166 bundled cases
 against the bundled fixture, so it verifies the **evaluator** rather than your
 provider: 124 of them pin concrete concept IDs, which a correct provider carrying
 different data cannot satisfy. Use it to check this library, not your storage.
@@ -317,7 +319,7 @@ The fixture is a YAML file describing concepts, parents, descriptions, relations
 
 ```bash
 $ gofhir-ecl conformance
-160 passed, 0 failed, 0 skipped, 160 total
+166 passed, 0 failed, 0 skipped, 166 total
 
 $ gofhir-ecl conformance -filter '^memberOf'
 PASS  ECL v2.2 features (Top, Bottom, AltIdentifier, ^R, MemberOf) :: memberOf refset
@@ -336,7 +338,7 @@ apart:
 |---|---|---|
 | [`ecl/grammar/ECL.g4`](ecl/grammar/ECL.g4) | The syntax accepted is the published grammar. It is SNOMED International's file, carrying one local fix for an upstream typo that stops the grammar generating (documented in its header). CI regenerates the parser from it and diffs byte for byte. | SNOMED International |
 | [`ecl/testdata/official-examples/`](ecl/testdata/official-examples/) | The 121 expressions upstream publishes as **valid ECL** all parse. `TestParse_OfficialExamples` walks the tree; a failure is this project's defect by construction, since upstream declares them valid. | SNOMED International |
-| [`ecl/providertest/testdata/`](ecl/providertest/testdata/) | 160 expressions **evaluate** to specific concept sets against a bundled fixture. | This project |
+| [`ecl/providertest/testdata/`](ecl/providertest/testdata/) | 166 expressions **evaluate** to specific concept sets against a bundled fixture. | This project |
 
 The third row was the honest weak spot: no official corpus states what an
 expression should *return* — the specification gives prose and examples without
@@ -438,7 +440,7 @@ checked before parsing starts. They exist because ANTLR offers no way to interru
 a parse in progress: a `context` deadline would let a caller stop *waiting* while
 the goroutine kept burning CPU. Nesting depth is the one axis that stayed
 superlinear, so it is capped rather than fixed — at depth 100 a parse costs 0.5 ms,
-and the deepest expression among the 121 official examples and 160 conformance
+and the deepest expression among the 121 official examples and 166 conformance
 cases nests **4** levels. Over the limit you get a `*ecl.ParseError`, the same type
 as a syntax error.
 
@@ -459,7 +461,7 @@ measurement, and these are the property.
 
 ## Conformance suite
 
-The bundled suite lives in [`ecl/providertest/testdata/`](ecl/providertest/testdata/) and is **embedded in the binary**, so `gofhir-ecl conformance` works from any directory, including after `go install`. It currently covers 160 cases across 9 areas of the spec, including a suite of expressions that must be REJECTED.
+The bundled suite lives in [`ecl/providertest/testdata/`](ecl/providertest/testdata/) and is **embedded in the binary**, so `gofhir-ecl conformance` works from any directory, including after `go install`. It currently covers 166 cases across 9 areas of the spec, including a suite of expressions that must be REJECTED.
 
 | Area | Cases | Spec section |
 |---|---|---|

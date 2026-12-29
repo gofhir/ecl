@@ -253,12 +253,54 @@ func TestSemantics_MemberFilterBlocks(t *testing.T) {
 	})
 }
 
-// TestSemantics_MemberBlocksWithoutCapabilities covers separate one-clause M
-// blocks on a provider with no optional capability: each block is one
+// A string column uses the same typed search terms as a description.
+// Each row still decides all its own clauses, including negation.
+func TestSemantics_MemberSearchTerms(t *testing.T) {
+	const refset, first, second = "447562003", "95566004", "22298006"
+	p := providertest.NewInMemoryProvider(&providertest.FixtureSpec{
+		Concepts: []providertest.FixtureConcept{{ID: refset}, {ID: first}, {ID: second}},
+		Refsets:  map[string][]string{refset: {first, second}},
+		MemberFields: []providertest.FixtureMemberField{
+			{Refset: refset, Member: first, FieldName: "mapTarget", Value: "A*B"},
+			{Refset: refset, Member: first, FieldName: "mapAdvice", Value: "Two words"},
+			{Refset: refset, Member: second, FieldName: "mapTarget", Value: "AxB"},
+		},
+	})
+	runSemCasesOn(t, p, []semCase{
+		{expr: `^ 447562003 {{ M mapAdvice = "wor tw" }}`, want: []string{first}},
+		{expr: `^ 447562003 {{ M mapAdvice = "ord" }}`, want: nil},
+		{expr: `^ 447562003 {{ M mapAdvice != ("three" wild:"x*") }}`, want: []string{first}},
+		{expr: `^ 447562003 {{ M mapTarget = wild:"A\*B" }}`, want: []string{first}},
+		{expr: `^ 447562003 {{ M mapTarget = ("X" wild:"A*B") }}`, want: []string{first, second}},
+	})
+	runSemCasesOn(t, standardProvider(t), []semCase{
+		{expr: `^ 447562003 {{ M mapGroup = #2, mapTarget = ("X" wild:"I10*") }}`, want: nil},
+		{expr: `^ 447562003 {{ M mapGroup = #2, mapTarget = ("X" wild:"I15*") }}`, want: []string{first}},
+	})
+}
+
+func TestSemantics_MemberSearchTermsRequireCapability(t *testing.T) {
+	p := struct{ ecl.DataProvider }{standardProvider(t)}
+	for _, expr := range []string{
+		`^ 447562003 {{ M mapTarget = "I10" }}`,
+		`^ 447562003 {{ M mapTarget != wild:"I*" }}`,
+		`^ 447562003 {{ M mapTarget = ("I10" "I20") }}`,
+	} {
+		_, err := evaluate(p, expr)
+		require.ErrorIsf(t, err, ecl.ErrUnsupportedFeature, expr)
+	}
+	// Numeric literals still use ValueSet and need no new capability.
+	runSemCasesOn(t, p, []semCase{
+		{expr: `^ 447562003 {{ M mapGroup = #2 }}`, want: []string{"95566004"}},
+	})
+}
+
+// TestSemantics_MemberBlocksWithoutProjector covers separate one-clause M
+// blocks on a provider without a projector: each block is one
 // RefsetMembersFiltered call, the reference sets and their members are
 // fetched once, and a block refused for a missing capability is refused
 // before any block is sent.
-func TestSemantics_MemberBlocksWithoutCapabilities(t *testing.T) {
+func TestSemantics_MemberBlocksWithoutProjector(t *testing.T) {
 	p := &memberCalls{DataProvider: standardProvider(t), calls: map[string]int{}}
 	got, err := evaluate(p, `^ (<< 447562003) {{ M mapGroup = "2" }} {{ M mapTarget = "I10" }} {{ M mapGroup = "1" }}`)
 	require.NoError(t, err)
@@ -341,13 +383,15 @@ func TestSemantics_HandBuiltMemberChainIsRefused(t *testing.T) {
 	}
 }
 
-// memberCalls counts the member and hierarchy calls of a provider, and hides
-// every optional capability of the one it wraps.
+// memberCalls counts member and hierarchy calls on the standard fixture,
+// exposing only its member search term capability.
 type memberCalls struct {
 	ecl.DataProvider
 	calls map[string]int
 	fail  string // a method that fails
 }
+
+func (*memberCalls) AnswersMemberSearchTerms() {}
 
 var errMemberCallFailed = errors.New("backend down")
 

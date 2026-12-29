@@ -297,6 +297,7 @@ var (
 	_ ecl.DescriptionIDProvider        = (*inMemoryProvider)(nil)
 	_ ecl.RefsetFieldProjector         = (*inMemoryProvider)(nil)
 	_ ecl.MemberRowColumnsProvider     = (*inMemoryProvider)(nil)
+	_ ecl.MemberSearchTermsProvider    = (*inMemoryProvider)(nil)
 	_ ecl.DescriptionMetadataProvider  = (*inMemoryProvider)(nil)
 	_ ecl.DescriptionRowMatcher        = (*inMemoryProvider)(nil)
 )
@@ -1293,6 +1294,9 @@ func (p *inMemoryProvider) AnswersDescriptionMetadata() {}
 // "effectiveTime" through memberRow.field.
 func (p *inMemoryProvider) AnswersMemberRowColumns() {}
 
+// AnswersMemberSearchTerms declares that memberRow.matches handles typed terms.
+func (p *inMemoryProvider) AnswersMemberSearchTerms() {}
+
 // memberRow is ONE reference set member row with the fields declared for it. A
 // member with several rows produces several of these.
 type memberRow struct {
@@ -1338,6 +1342,12 @@ func (r memberRow) matches(filters []ecl.MemberFilterOpts) bool {
 			return false
 		}
 		matched := f.ValueSet != nil && f.ValueSet.Contains(value)
+		for _, term := range f.Terms {
+			if termMatches(value, term, strings.ToLower(term.Term)) {
+				matched = true
+				break
+			}
+		}
 		if f.Op == "!=" {
 			matched = !matched
 		}
