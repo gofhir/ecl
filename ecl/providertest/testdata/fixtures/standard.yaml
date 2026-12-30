@@ -112,6 +112,10 @@ relationships:
   - {source: "73211009", typeId: "363698007", target: "113331007", group: 1}
   # Diabetes carries a count concrete value (used by concrete-value tests)
   - {source: "73211009", typeId: "1142139005", group: 1, concrete: {kind: "integer", value: "5"}}
+  # Text concrete values, one of them holding double quotes. Numeric cases on
+  # the same attribute type do not see them.
+  - {source: "73211009", typeId: "1142139005", group: 1, concrete: {kind: "string", value: "mg"}}
+  - {source: "22298006", typeId: "1142139005", group: 1, concrete: {kind: "string", value: 'say "ml"'}}
 
 refsets:
   "900000000000497000": ["22298006", "73211009"]

@@ -3,6 +3,7 @@ package ecl_test
 import (
 	"context"
 	"strconv"
+	"strings"
 	"testing"
 
 	"github.com/gofhir/ecl/ecl"
@@ -15,6 +16,11 @@ type sparseValues struct {
 	ecl.UnimplementedDataProvider
 	all    ecl.Set
 	values map[string]string // concept → the one type it has a value of
+	value  ecl.ConcreteValue // what every concept holds
+}
+
+func (p sparseValues) ConceptExists(_ context.Context, ids []string) (ecl.Set, error) {
+	return ecl.NewSetFromSlice(ids), nil
 }
 
 func (p sparseValues) AllConcepts(context.Context) (ecl.Set, error) { return p.all, nil }
@@ -27,7 +33,7 @@ func (p sparseValues) ConcreteValuesBatch(_ context.Context, conceptIDs, typeIDs
 	out := make(map[string]map[string][]ecl.ConcreteValue, len(conceptIDs))
 	for _, id := range conceptIDs {
 		if typeID := p.values[id]; wanted[typeID] {
-			out[id] = map[string][]ecl.ConcreteValue{typeID: {{Kind: "integer", Value: "5"}}}
+			out[id] = map[string][]ecl.ConcreteValue{typeID: {p.value}}
 		}
 	}
 	return out, nil
@@ -37,7 +43,7 @@ func (p sparseValues) ConcreteValuesBatch(_ context.Context, conceptIDs, typeIDs
 func BenchmarkWildcardConcrete(b *testing.B) {
 	for _, n := range []int{5000, 20000} {
 		ids := make([]string, n)
-		p := sparseValues{values: make(map[string]string, n)}
+		p := sparseValues{values: make(map[string]string, n), value: ecl.ConcreteValue{Kind: "integer", Value: "5"}}
 		for i := range ids {
 			ids[i] = strconv.Itoa(100000000 + i)
 		}
@@ -55,6 +61,41 @@ func BenchmarkWildcardConcrete(b *testing.B) {
 				set, err := ecl.Evaluate(context.Background(), tree, p)
 				if err != nil || set.Len() != n {
 					b.Fatalf("got %v, %v", set, err)
+				}
+			}
+		})
+	}
+}
+
+// BenchmarkConcreteString compares one stored text per concept with one text
+// and with a large set none of them is in, which must not cost their product.
+func BenchmarkConcreteString(b *testing.B) {
+	const n = 10000
+	ids := make([]string, n)
+	p := sparseValues{values: make(map[string]string, n), value: ecl.ConcreteValue{Kind: "string", Value: "miss99999"}}
+	for i := range ids {
+		ids[i] = strconv.Itoa(100000000 + i)
+	}
+	for _, id := range ids {
+		p.values[id] = ids[0]
+	}
+	p.all = ecl.NewSetFromSlice(ids)
+	texts := make([]string, n)
+	for i := range texts {
+		texts[i] = `"miss` + strconv.Itoa(n+i) + `"`
+	}
+	set := "(" + strings.Join(texts, " ") + ")"
+	for _, c := range []struct{ name, value string }{{"one", `"x"`}, {"set10000", set}} {
+		tree, err := ecl.Parse("* : " + ids[0] + " = " + c.value)
+		if err != nil {
+			b.Fatal(err)
+		}
+		b.Run(c.name, func(b *testing.B) {
+			b.ReportAllocs()
+			for b.Loop() {
+				got, err := ecl.Evaluate(context.Background(), tree, p)
+				if err != nil || got.Len() != 0 {
+					b.Fatalf("got %v, %v", got, err)
 				}
 			}
 		})

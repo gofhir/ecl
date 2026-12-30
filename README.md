@@ -5,7 +5,7 @@
 [![Release](https://img.shields.io/github/v/release/gofhir/ecl)](https://github.com/gofhir/ecl/releases)
 [![License](https://img.shields.io/badge/License-Apache_2.0-blue.svg)](LICENSE)
 
-Embeddable parser and evaluator for the SNOMED CT **Expression Constraint Language (ECL) v2.2** in pure Go. Comes with parsers for **SNOMED Compositional Grammar (SCG)** and a **Machine Readable Concept Model (MRCM)** validator, plus a `gofhir-ecl` CLI and a 160-case conformance suite.
+Embeddable parser and evaluator for the SNOMED CT **Expression Constraint Language (ECL) v2.2** in pure Go. Comes with parsers for **SNOMED Compositional Grammar (SCG)** and a **Machine Readable Concept Model (MRCM)** validator, plus a `gofhir-ecl` CLI and a 165-case conformance suite.
 
 ```go
 // The path repeats "ecl" because the module is github.com/gofhir/ecl and the
@@ -24,12 +24,12 @@ ECL is the standard query language for SNOMED CT. Until now, evaluating it from 
 
 ## Status
 
-- ✅ **ECL v2.2 evaluator** — hierarchy operators, compound (`AND`/`OR`/`MINUS`), refinements with conjunction **and disjunction**, attribute groups with cardinality, reverse `R`, dot notation, concrete values (integer/decimal/string/boolean), history supplements with MIN/MOD/MAX, Top/Bottom, MemberOf, RefsetContainingAny (`^R`), AltIdentifier
+- ✅ **ECL v2.2 evaluator** — hierarchy operators, compound (`AND`/`OR`/`MINUS`), refinements with conjunction **and disjunction**, attribute groups with cardinality, reverse `R`, dot notation, concrete values (integer/decimal/string/boolean, and string sets `("a" "b")`: `=` is any of them, `!=` none), history supplements with MIN/MOD/MAX, Top/Bottom, MemberOf, RefsetContainingAny (`^R`), AltIdentifier
 - ✅ **Filters** — term (word-prefix and `wild`), description type, language, `dialectId`, active, module, effectiveTime, definitionStatus, memberField
 - ✅ **SCG** parser, renderer and validator — `Parse` and `String` round-trip, checked by a fuzz target
 - ✅ **MRCM** loader + validator (uses ECL evaluator internally) — domain, range, grouped, and both cardinalities including **per relationship group**
 - ✅ **SCTID** Verhoeff checksum + partition validation
-- ✅ **160/160** bundled conformance cases pass, all executed by CI
+- ✅ **165/165** bundled conformance cases pass, all executed by CI
 - ✅ **121/121** of SNOMED International's [official ECL examples](ecl/testdata/official-examples/) parse — the one test suite this project did not write
 - ✅ **Fuzzed parser** with bounded input, so an expression from a URL cannot stall the process
 - 📦 Latest release: see [GitHub Releases](https://github.com/gofhir/ecl/releases)
@@ -196,9 +196,9 @@ history profiles nest. A check your data cannot exercise is **skipped with a
 reason**, not failed, so read the output: a provider that skips most of the suite
 has not been verified.
 
-`providertest.VerifyFixture(t)` is the other half. It runs the 160 bundled cases
+`providertest.VerifyFixture(t)` is the other half. It runs the 165 bundled cases
 against the bundled fixture, so it verifies the **evaluator** rather than your
-provider: 124 of them pin concrete concept IDs, which a correct provider carrying
+provider: 128 of them pin concrete concept IDs, which a correct provider carrying
 different data cannot satisfy. Use it to check this library, not your storage.
 
 The reference in-memory provider is [`ecl/providertest/fixture.go`](ecl/providertest/fixture.go) — read it to see the expected semantics.
@@ -317,7 +317,7 @@ The fixture is a YAML file describing concepts, parents, descriptions, relations
 
 ```bash
 $ gofhir-ecl conformance
-160 passed, 0 failed, 0 skipped, 160 total
+165 passed, 0 failed, 0 skipped, 165 total
 
 $ gofhir-ecl conformance -filter '^memberOf'
 PASS  ECL v2.2 features (Top, Bottom, AltIdentifier, ^R, MemberOf) :: memberOf refset
@@ -336,7 +336,7 @@ apart:
 |---|---|---|
 | [`ecl/grammar/ECL.g4`](ecl/grammar/ECL.g4) | The syntax accepted is the published grammar. It is SNOMED International's file, carrying one local fix for an upstream typo that stops the grammar generating (documented in its header). CI regenerates the parser from it and diffs byte for byte. | SNOMED International |
 | [`ecl/testdata/official-examples/`](ecl/testdata/official-examples/) | The 121 expressions upstream publishes as **valid ECL** all parse. `TestParse_OfficialExamples` walks the tree; a failure is this project's defect by construction, since upstream declares them valid. | SNOMED International |
-| [`ecl/providertest/testdata/`](ecl/providertest/testdata/) | 160 expressions **evaluate** to specific concept sets against a bundled fixture. | This project |
+| [`ecl/providertest/testdata/`](ecl/providertest/testdata/) | 165 expressions **evaluate** to specific concept sets against a bundled fixture. | This project |
 
 The third row was the honest weak spot: no official corpus states what an
 expression should *return* — the specification gives prose and examples without
@@ -438,7 +438,7 @@ checked before parsing starts. They exist because ANTLR offers no way to interru
 a parse in progress: a `context` deadline would let a caller stop *waiting* while
 the goroutine kept burning CPU. Nesting depth is the one axis that stayed
 superlinear, so it is capped rather than fixed — at depth 100 a parse costs 0.5 ms,
-and the deepest expression among the 121 official examples and 160 conformance
+and the deepest expression among the 121 official examples and 165 conformance
 cases nests **4** levels. Over the limit you get a `*ecl.ParseError`, the same type
 as a syntax error.
 
@@ -459,7 +459,7 @@ measurement, and these are the property.
 
 ## Conformance suite
 
-The bundled suite lives in [`ecl/providertest/testdata/`](ecl/providertest/testdata/) and is **embedded in the binary**, so `gofhir-ecl conformance` works from any directory, including after `go install`. It currently covers 160 cases across 9 areas of the spec, including a suite of expressions that must be REJECTED.
+The bundled suite lives in [`ecl/providertest/testdata/`](ecl/providertest/testdata/) and is **embedded in the binary**, so `gofhir-ecl conformance` works from any directory, including after `go install`. It currently covers 165 cases across 9 areas of the spec, including a suite of expressions that must be REJECTED.
 
 | Area | Cases | Spec section |
 |---|---|---|
@@ -469,9 +469,9 @@ The bundled suite lives in [`ecl/providertest/testdata/`](ecl/providertest/testd
 | Refinements (disjunction, groups, cardinality, `!=`, dot, reverse) | 31 | 5.3 |
 | Filters (term, type, language, dialect and dialectId, description id, module, definitionStatus, active, effectiveTime, memberField) | 72 | 5.4 |
 | History supplements (MIN/MOD/MAX) | 6 | 5.5 |
-| Concrete values | 4 | 5.3.4 |
+| Concrete values | 8 | 5.3.4 |
 | v2.2 (Top, Bottom, AltIdentifier, `^R`, memberOf projection) | 11 | v2.2 |
-| **Errors** — input that must be rejected, not truncated | 18 | grammar |
+| **Errors** — input that must be rejected, not truncated | 19 | grammar |
 
 Each suite is a YAML file with cases of the form:
 

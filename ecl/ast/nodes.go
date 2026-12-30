@@ -183,8 +183,33 @@ type Cardinality struct {
 
 // --- Concrete values ---.
 
-// StringValue represents a quoted string literal in an attribute comparison.
-type StringValue struct{ Value string }
+// StringValue represents a quoted string literal in an attribute comparison or a
+// member field filter.
+type StringValue struct {
+	// Value is the text without its quotes.
+	//
+	// In an attribute comparison it is decoded: no escapes. Writing it back as
+	// ECL means escaping `"` and `\` with a backslash. A text of the form
+	// alias#code must also be written twice in a set, ("alias#code"
+	// "alias#code"), or it is read as an alternate identifier.
+	//
+	// In a member field filter the rules above do not hold. A time comparison
+	// holds the date as written. A string comparison holds the text of the search
+	// term: a wild: term is not fully decoded, `{{ M mapTarget = wild:"a\*b" }}`
+	// keeps the backslash, and a match term loses its surrounding spaces.
+	Value string
+}
+
+// StringSetValue represents a set of quoted string literals in an attribute
+// comparison, `("a" "b")`: "=" matches any of them and "!=" none of them.
+//
+// A lone "alias#code" in parentheses is read as an alternate identifier, not as
+// a set of one text, because the grammar allows both; a set of two or more can
+// only be texts.
+type StringSetValue struct {
+	// Values are decoded texts, as StringValue.Value is.
+	Values []string
+}
 
 // IntegerValue represents an integer literal in an attribute comparison.
 type IntegerValue struct {
@@ -472,6 +497,7 @@ func (*AttributeGroup) eclNode()         {}
 func (*Attribute) eclNode()              {}
 func (*Cardinality) eclNode()            {}
 func (*StringValue) eclNode()            {}
+func (*StringSetValue) eclNode()         {}
 func (*IntegerValue) eclNode()           {}
 func (*DecimalValue) eclNode()           {}
 func (*BooleanValue) eclNode()           {}

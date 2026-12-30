@@ -158,7 +158,8 @@ type ConcreteValue struct {
 	// value is a decimal number as RF2 writes it — sign, digits, an optional
 	// fraction and exponent — and is compared exactly; other forms ("Inf",
 	// hexadecimal, fractions like "1/2") are not numbers and match no
-	// comparison.
+	// comparison. A string is the text itself, decoded: no surrounding quotes and
+	// no escapes, since it is compared exactly with the decoded literal.
 	Value string
 }
 
