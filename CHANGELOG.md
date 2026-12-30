@@ -1,5 +1,19 @@
 # Changelog
 
+## [1.9.0](https://github.com/gofhir/ecl/compare/v1.8.0...v1.9.0) (2026-12-30)
+
+
+### Features
+
+* tell the provider which attribute types a refinement needs ([04be4e9](https://github.com/gofhir/ecl/commit/04be4e9d50561a9033087e18a4db46a3a013f528))
+* tell the provider which attribute types a refinement needs ([f94787c](https://github.com/gofhir/ecl/commit/f94787c3f34fed8ada7041c659282cd1150045c5)), closes [#52](https://github.com/gofhir/ecl/issues/52) [#53](https://github.com/gofhir/ecl/issues/53)
+
+
+### Bug Fixes
+
+* **ecl:** compare attributes with string sets and decode string literals ([65b3d9b](https://github.com/gofhir/ecl/commit/65b3d9b98420285de622613fe1bc4ef317bf945c))
+* **ecl:** compare attributes with string sets and decode string literals ([2f7d74e](https://github.com/gofhir/ecl/commit/2f7d74ee3fde7bb0423b9a671ab03f4e64685695)), closes [#55](https://github.com/gofhir/ecl/issues/55)
+
 ## [1.8.0](https://github.com/gofhir/ecl/compare/v1.7.0...v1.8.0) (2026-12-29)
 
 
