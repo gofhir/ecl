@@ -113,7 +113,7 @@ func providerSet(ctx context.Context, method string) func(Set, error) (Set, erro
 //     a per-description-row negation that set arithmetic cannot express — see
 //     capabilities.go.
 //   - Member field filters
-//   - Concrete value comparisons: integer, decimal, string, boolean
+//   - Concrete value comparisons: integer, decimal, string, string set, boolean
 //   - HistorySupplement with MIN/MOD/MAX profiles
 //   - Top (!!>), Bottom (!!<), RefsetContainingAny (^R)
 //   - AltIdentifier (scheme#code) via DataProvider.ResolveIdentifier
@@ -277,7 +277,7 @@ func evaluateNode(ctx context.Context, expr ast.Expression, provider DataProvide
 
 	case *ast.Refined:
 		// Before the focus, so the refusal does not depend on the data.
-		if err := rejectReverseConcrete(e.Refinement); err != nil {
+		if err := checkRefinementClauses(e.Refinement); err != nil {
 			return nil, err
 		}
 		focus, err := Evaluate(ctx, e.Focus, provider)
@@ -471,24 +471,28 @@ func applyRefinement(ctx context.Context, focus Set, ref *ast.Refinement, provid
 	return result, nil
 }
 
-// rejectReverseConcrete refuses a reverse attribute compared with a concrete
-// value anywhere in a refinement. ECL 2.3 §6.2: a reverse attribute constrains
-// the SOURCE concept of the relationship, which no literal can be.
+// checkRefinementClauses refuses, anywhere in a refinement, the clauses with a
+// concrete value that cannot be answered, so that the refusal does not depend on
+// the data:
+//
+//   - a reverse attribute: ECL 2.3 §6.2, it constrains the SOURCE concept of the
+//     relationship, which no literal can be;
+//   - an operator the literal cannot be compared with.
 //
 // It reads what applyRefinement evaluates, and does not enter the expressions
 // used as attribute names or values: their own refinements are checked when
 // they are evaluated.
-func rejectReverseConcrete(ref *ast.Refinement) error {
+func checkRefinementClauses(ref *ast.Refinement) error {
 	if ref == nil {
 		return nil
 	}
 	if ref.AttrSet != nil {
-		if err := rejectReverseConcreteSet(ref.AttrSet); err != nil {
+		if err := checkClauseSet(ref.AttrSet); err != nil {
 			return err
 		}
 	} else {
 		for _, attr := range ref.Ungrouped { //nolint:staticcheck // deprecated field, as applyRefinement reads it
-			if err := rejectReverseConcreteAttr(attr); err != nil {
+			if err := checkClause(attr); err != nil {
 				return err
 			}
 		}
@@ -501,13 +505,13 @@ func rejectReverseConcrete(ref *ast.Refinement) error {
 		if set == nil {
 			set = attrSetFromSlice(grp.Attrs) //nolint:staticcheck // deprecated field, as filterByAttributeGroup reads it
 		}
-		if err := rejectReverseConcreteSet(set); err != nil {
+		if err := checkClauseSet(set); err != nil {
 			return err
 		}
 	}
 	for _, subs := range [][]*ast.Refinement{{ref.Nested}, ref.Conjunction, ref.Disjunction} {
 		for _, sub := range subs {
-			if err := rejectReverseConcrete(sub); err != nil {
+			if err := checkRefinementClauses(sub); err != nil {
 				return err
 			}
 		}
@@ -515,27 +519,30 @@ func rejectReverseConcrete(ref *ast.Refinement) error {
 	return nil
 }
 
-func rejectReverseConcreteSet(set *ast.AttributeSet) error {
+func checkClauseSet(set *ast.AttributeSet) error {
 	if set == nil {
 		return nil
 	}
 	if set.Attr != nil {
-		return rejectReverseConcreteAttr(set.Attr)
+		return checkClause(set.Attr)
 	}
 	for _, item := range set.Items {
-		if err := rejectReverseConcreteSet(item); err != nil {
+		if err := checkClauseSet(item); err != nil {
 			return err
 		}
 	}
 	return nil
 }
 
-func rejectReverseConcreteAttr(attr *ast.Attribute) error {
-	if attr == nil || !attr.Reverse || !isConcreteValue(attr.Value) {
+func checkClause(attr *ast.Attribute) error {
+	if attr == nil || !isConcreteValue(attr.Value) {
 		return nil
 	}
-	return fmt.Errorf("%w: a reverse attribute cannot be compared with a concrete value — its value is the source of the relationship, which is a concept",
-		ErrUnsupportedFeature)
+	if attr.Reverse {
+		return fmt.Errorf("%w: a reverse attribute cannot be compared with a concrete value — its value is the source of the relationship, which is a concept",
+			ErrUnsupportedFeature)
+	}
+	return checkConcreteOp(attr)
 }
 
 // isWildcardName reports whether an attribute name is `*`, which leaves no
@@ -1020,7 +1027,7 @@ type attrClause struct {
 	// Concrete value fields (mutually exclusive with valueSet).
 	isConcrete   bool
 	numericVal   number
-	stringVal    string
+	texts        map[string]struct{} // the text, or the texts of a set
 	boolVal      bool
 	concreteKind string // concreteKindNumeric, concreteKindString, concreteKindBoolean
 }
@@ -1156,9 +1163,9 @@ func resolveAttrClause(ctx context.Context, a *ast.Attribute, provider DataProvi
 			if c.numericVal, err = numericLiteral(v); err != nil {
 				return attrClause{}, err
 			}
-		case *ast.StringValue:
+		case *ast.StringValue, *ast.StringSetValue:
 			c.concreteKind = concreteKindString
-			c.stringVal = v.Value
+			c.texts = stringLiterals(v)
 		case *ast.BooleanValue:
 			c.concreteKind = concreteKindBoolean
 			c.boolVal = v.Value
@@ -1267,7 +1274,7 @@ func matchConcreteValue(cv *ConcreteValue, c attrClause) bool {
 		if cv.Kind != "string" {
 			return false
 		}
-		return compareString(cv.Value, c.op, c.stringVal)
+		return compareString(cv.Value, c.op, c.texts)
 	case concreteKindBoolean:
 		if cv.Kind != "boolean" {
 			return false
@@ -2755,12 +2762,46 @@ func literalText(e ast.Expression) (text string, ok bool, err error) {
 	return "", false, nil
 }
 
+// stringLiterals returns the texts a string literal node compares with, as a set
+// so that each stored value costs one lookup however many there are.
+func stringLiterals(e ast.Expression) map[string]struct{} {
+	var values []string
+	switch v := e.(type) {
+	case *ast.StringValue:
+		values = []string{v.Value}
+	case *ast.StringSetValue:
+		values = v.Values
+	}
+	texts := make(map[string]struct{}, len(values))
+	for _, text := range values {
+		texts[text] = struct{}{}
+	}
+	return texts
+}
+
+// checkConcreteOp reports an operator the concrete literal of a clause cannot be
+// compared with: numbers take all six, texts and booleans only "=" and "!=".
+func checkConcreteOp(attr *ast.Attribute) error {
+	switch attr.Op {
+	case "=", "!=":
+		return nil
+	case "<", "<=", ">", ">=":
+		switch attr.Value.(type) {
+		case *ast.IntegerValue, *ast.DecimalValue:
+			return nil
+		}
+		return fmt.Errorf("operator %q requires a numeric concrete value (got %T)", attr.Op, attr.Value)
+	default:
+		return fmt.Errorf("unsupported concrete-value operator %q", attr.Op)
+	}
+}
+
 // isConcreteValue reports whether an Attribute.Value is a concrete literal
-// (integer, decimal, string, or boolean) rather than a concept-valued
-// expression.
+// (integer, decimal, string, string set, or boolean) rather than a
+// concept-valued expression.
 func isConcreteValue(e ast.Expression) bool {
 	switch e.(type) {
-	case *ast.IntegerValue, *ast.DecimalValue, *ast.StringValue, *ast.BooleanValue:
+	case *ast.IntegerValue, *ast.DecimalValue, *ast.StringValue, *ast.StringSetValue, *ast.BooleanValue:
 		return true
 	}
 	return false
@@ -2782,7 +2823,7 @@ func filterByConcreteValue(ctx context.Context, focus Set, attr *ast.Attribute, 
 		haveNumeric bool
 		numeric     number
 		haveString  bool
-		strVal      string
+		texts       map[string]struct{}
 		haveBool    bool
 		boolVal     bool
 	)
@@ -2793,25 +2834,14 @@ func filterByConcreteValue(ctx context.Context, focus Set, attr *ast.Attribute, 
 		if numeric, err = numericLiteral(v); err != nil {
 			return nil, err
 		}
-	case *ast.StringValue:
+	case *ast.StringValue, *ast.StringSetValue:
 		haveString = true
-		strVal = v.Value
+		texts = stringLiterals(v)
 	case *ast.BooleanValue:
 		haveBool = true
 		boolVal = v.Value
 	default:
 		return nil, fmt.Errorf("filterByConcreteValue: unexpected value type %T", attr.Value)
-	}
-
-	switch attr.Op {
-	case "=", "!=":
-		// supported for numeric; string/boolean numeric-op paths share =/!=.
-	case "<", "<=", ">", ">=":
-		if !haveNumeric {
-			return nil, fmt.Errorf("operator %q requires a numeric concrete value (got %T)", attr.Op, attr.Value)
-		}
-	default:
-		return nil, fmt.Errorf("unsupported concrete-value operator %q", attr.Op)
 	}
 
 	typeIDList := typeIDs.Slice()
@@ -2850,7 +2880,7 @@ func filterByConcreteValue(ctx context.Context, focus Set, attr *ast.Attribute, 
 						matches++
 					}
 				case haveString && cv.Kind == "string":
-					if compareString(cv.Value, attr.Op, strVal) {
+					if compareString(cv.Value, attr.Op, texts) {
 						matches++
 					}
 				case haveBool && cv.Kind == "boolean":
@@ -3222,13 +3252,15 @@ func compareNumbers(a number, op string, b number) bool {
 	return false
 }
 
-// compareString applies the given operator to string values a (stored) and b (expected).
-func compareString(a, op, b string) bool {
+// compareString compares the stored text a with the expected texts b: "=" holds
+// if it is any of them and "!=" if it is none of them.
+func compareString(a, op string, b map[string]struct{}) bool {
+	_, in := b[a]
 	switch op {
 	case "=":
-		return a == b
+		return in
 	case "!=":
-		return a != b
+		return !in
 	}
 	return false
 }

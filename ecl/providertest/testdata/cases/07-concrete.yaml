@@ -18,3 +18,22 @@ cases:
   - name: integer not equal
     expression: "<< 404684003 : 1142139005 != #6"
     expectedIds: ["73211009"]
+
+  # ECL 2.3 grammar (concreteStringSet) and §6.2 (exact match). A set follows the
+  # language's other sets (§6.8, example 9.3.6): "=" is any, "!=" is none.
+  - name: string set equality matches any of the texts
+    expression: '* : 1142139005 = ("mg" "say \"ml\"")'
+    expectedIds: ["22298006", "73211009"]
+
+  - name: string set not equal matches none of the texts
+    expression: '* : 1142139005 != ("mg" "kg")'
+    expectedIds: ["22298006"]
+
+  # ECL 2.3 §5 escapedChar: a double quotation mark is written \".
+  - name: escaped quotation mark in a string value
+    expression: '* : 1142139005 = "say \"ml\""'
+    expectedIds: ["22298006"]
+
+  - name: string set inside an attribute group
+    expression: '* : { 1142139005 = ("mg" "kg") }'
+    expectedIds: ["73211009"]

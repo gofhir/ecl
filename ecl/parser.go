@@ -1707,7 +1707,13 @@ func (v *astBuilder) visitAttribute(ctx grammar.IEclattributeContext) *ast.Attri
 	if concrete.Stringcomparisonoperator() != nil {
 		attr.Op = v.extractComparisonOp(concrete.Stringcomparisonoperator().GetText())
 		if concrete.Concretestring() != nil {
-			attr.Value = v.visitConcreteString(concrete.Concretestring())
+			attr.Value = &ast.StringValue{Value: concreteText(concrete.Concretestring())}
+		} else if set, ok := concrete.Concretestringset().(*grammar.ConcretestringsetContext); ok && set != nil {
+			values := &ast.StringSetValue{}
+			for _, s := range set.AllConcretestring() {
+				values.Values = append(values.Values, concreteText(s))
+			}
+			attr.Value = values
 		}
 		return attr
 	}
@@ -1817,20 +1823,14 @@ func countDigits(text string) int {
 	return n
 }
 
-func (v *astBuilder) visitConcreteString(ctx grammar.IConcretestringContext) ast.Expression {
-	if ctx == nil {
-		return nil
-	}
-	concrete, ok := ctx.(*grammar.ConcretestringContext)
-	if !ok {
-		return nil
-	}
-	// The text includes surrounding quotes, strip them
-	text := concrete.GetText()
+// concreteText decodes a concreteString token: the surrounding quotes go, the
+// escapes are resolved and the spaces inside are part of the text.
+func concreteText(ctx grammar.IConcretestringContext) string {
+	text := ctx.GetText()
 	if len(text) >= 2 && text[0] == '"' && text[len(text)-1] == '"' {
 		text = text[1 : len(text)-1]
 	}
-	return &ast.StringValue{Value: text}
+	return unescapeECLString(text, false)
 }
 
 func (v *astBuilder) visitBooleanValue(ctx grammar.IBooleanvalueContext) ast.Expression {

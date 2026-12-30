@@ -94,6 +94,13 @@ cases:
     expectError: true
 
 
+  # ECL 2.3 §6.2: a reverse attribute constrains the source CONCEPT, so no
+  # concrete string set can satisfy it.
+  - name: reverse attribute compared with a string set is reported as unsupported
+    expression: '* : R 1142139005 = ("mg" "kg")'
+    expectError: true
+
+
   # A projection naming several fields is a TABLE, and a projection of every field
   # more so. A Set is one column of concept ids, so picking one field or unioning
   # them would answer a different question. `^[*]` used to be the worst of the
